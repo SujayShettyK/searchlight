@@ -1,0 +1,5 @@
+plan every   60s: found<=1h 83%, <=4h 97%, median 39 min, calls 247
+plan every   30s: found<=1h 70%, <=4h 90%, median 43 min, calls 326
+plan every   15s: found<=1h 77%, <=4h 87%, median 41 min, calls 366
+30s vs 60s: found<=1h -13% (95% CI -30% to +0%)
+15s vs 60s: found<=1h -7% (95% CI -23% to +10%)

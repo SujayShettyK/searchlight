@@ -1,0 +1,16 @@
+.venv
+.env
+.git
+cache
+results
+tests
+docs
+scripts
+data/profiles
+data/towns/sf_mission
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+
+# gcloud run deploy --source uses this file instead of .gitignore

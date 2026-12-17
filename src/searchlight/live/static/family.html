@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f4f6">
+<title>Searchlight — for families</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root { --bg:#f3f4f6; --card:#ffffff; --line:#e3e5e8; --text:#15171a;
+          --muted:#5f6368; --accent:#15171a; --alarm:#d93025; --ok:#188038;
+          --mono:"Overpass Mono", ui-monospace, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); -webkit-font-smoothing: antialiased;
+    font:16px/1.5 Overpass, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 28px 18px 56px; }
+  h1 { font-weight: 800; font-size: 28px; margin: 4px 0 6px; letter-spacing: -0.015em; }
+  h2 { font-weight: 700; font-size: 19px; margin: 24px 0 8px; letter-spacing: -0.01em; }
+  p.sub { color: var(--muted); margin: 0 0 16px; font-size: 14.5px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  label { display:block; color: var(--muted); font-size: 13px; margin: 12px 0 6px; }
+  input, textarea, select { width:100%; padding: 12px; font: inherit; color: var(--text);
+    background: #ffffff; border: 1px solid var(--line); border-radius: 10px; }
+  textarea { min-height: 70px; resize: vertical; }
+  input[type=file]::file-selector-button { margin-right: 12px; padding: 7px 14px; border: 1px solid var(--line);
+    border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+  .row { display:flex; gap: 10px; } .row > * { flex: 1; }
+  .chips { display:flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 9px 13px; border-radius: 6px; border: 1px solid var(--line);
+    background: #ffffff; color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer; }
+  .chip.on { border-color: var(--text); background: #eef1f5; }
+  .swatch { width: 14px; height: 14px; border-radius: 50%; display:inline-block; vertical-align:-2px;
+    margin-right: 6px; border: 1px solid rgba(0,0,0,0.2); }
+  button.primary { width:100%; padding: 15px; border:0; border-radius: 8px; font: inherit;
+    font-weight: 700; background: var(--accent); color: #ffffff; margin-top: 18px; cursor:pointer; }
+  button.alarm { width:100%; padding: 26px 16px; border:0; border-radius: 10px; font: inherit;
+    font-size: 21px; font-weight: 600; background: var(--alarm); color: white; cursor:pointer;
+    box-shadow: 0 6px 20px rgba(217,48,37,0.2); }
+  button.link { background:none; border:0; color: var(--accent); font: inherit; padding: 6px 0; cursor:pointer; }
+  .map { height: 260px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .pins { margin-top: 10px; display:flex; flex-direction: column; gap: 6px; }
+  .pin { display:flex; justify-content: space-between; align-items:center; padding: 8px 10px;
+    background:#f3f4f6; border-radius: 10px; font-size: 14.5px; }
+  .person { display:flex; gap: 14px; align-items:center; }
+  .person img { width: 72px; height: 72px; border-radius: 14px; object-fit: cover; background:#f3f4f6; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 12px; }
+  .err { color: #d93025; font-size: 14px; margin-top: 10px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Searchlight</h1>
+  <p class="sub">If someone you care for might wander off and not find their way back, one tap phones every shop around them at once. Built first for people with dementia.</p>
+
+  <!-- ===================== profile (filled in ahead of time) ===================== -->
+  <section id="profileView" hidden>
+    <div class="card">
+      <h2 style="margin-top:0">Their profile</h2>
+      <p class="sub">Fill this in now, while everything is calm. It stays on this server.</p>
+      <label>Photo</label>
+      <input id="photo" type="file" accept="image/*">
+      <div class="row">
+        <div><label for="name">Name</label><input id="name" placeholder="Harold"></div>
+        <div style="max-width:110px"><label for="age">Age</label><input id="age" type="number" inputmode="numeric" placeholder="81"></div>
+      </div>
+      <label>Sex</label>
+      <div class="chips" data-group="sex"><button class="chip" data-v="male">Man</button><button class="chip" data-v="female">Woman</button></div>
+      <label>Walking aid</label>
+      <div class="chips" data-group="walking_aid"><button class="chip on" data-v="none">None</button><button class="chip" data-v="cane">Cane</button><button class="chip" data-v="walker">Walker</button></div>
+      <div class="row">
+        <div><label for="height">Height</label><input id="height" placeholder="5 ft 9"></div>
+        <div><label for="language">Language</label><input id="language" value="English"></div>
+      </div>
+      <label for="clothing">Usual clothing</label>
+      <input id="clothing" placeholder="Often wears a grey cap and a blue jacket">
+
+      <label>Places they might head for</label>
+      <p class="sub" style="margin:0 0 8px">Pick a label, then tap the map. Old homes and former workplaces matter most.</p>
+      <div class="chips" data-group="pinLabel">
+        <button class="chip on" data-v="Home">Home</button><button class="chip" data-v="Old home">Old home</button>
+        <button class="chip" data-v="Old workplace">Old workplace</button><button class="chip" data-v="Place of worship">Place of worship</button>
+        <button class="chip" data-v="Favourite café">Favourite café</button><button class="chip" data-v="Other">Other</button>
+      </div>
+      <div style="height:10px"></div>
+      <div id="profileMap" class="map"></div>
+      <div id="pins" class="pins"></div>
+      <label for="notes">Anything else (health, what calms them)</label>
+      <textarea id="notes" placeholder="Hard of hearing. Responds well to being called Harry."></textarea>
+      <button class="primary" id="save">Save profile</button>
+      <div class="err" id="saveErr"></div>
+    </div>
+  </section>
+
+  <!-- ===================== emergency (one tap) ===================== -->
+  <section id="readyView" hidden>
+    <div class="card person">
+      <img id="pPhoto" alt="">
+      <div><div id="pName" style="font-weight:800;font-size:24px;line-height:1.1"></div><div id="pDesc" class="sub" style="margin:2px 0 0"></div></div>
+    </div>
+    <div style="height:16px"></div>
+    <button class="alarm" id="missing">They're missing. Start searching.</button>
+    <div style="text-align:center"><button class="link" id="edit">Edit profile</button></div>
+  </section>
+
+  <section id="startView" hidden>
+    <div class="card">
+      <h2 style="margin-top:0">Where were they last seen?</h2>
+      <div class="chips" id="seenChips"></div>
+      <div style="height:10px"></div>
+      <div id="seenMap" class="map"></div>
+      <p class="note">Or tap the map where you last saw them.</p>
+
+      <h2>How long ago?</h2>
+      <div class="chips" data-group="ago"><button class="chip on" data-v="2">Just now</button><button class="chip" data-v="10">10 min</button><button class="chip" data-v="20">20 min</button><button class="chip" data-v="30">30 min</button></div>
+
+      <h2>What are they wearing today?</h2>
+      <div class="chips" data-group="top_color">
+        <button class="chip" data-v="blue"><i class="swatch" style="background:#3b6fd8"></i>Blue</button>
+        <button class="chip" data-v="black"><i class="swatch" style="background:#111"></i>Black</button>
+        <button class="chip" data-v="grey"><i class="swatch" style="background:#8a8f96"></i>Grey</button>
+        <button class="chip" data-v="white"><i class="swatch" style="background:#f2f2f2"></i>White</button>
+        <button class="chip" data-v="brown"><i class="swatch" style="background:#7a5233"></i>Brown</button>
+        <button class="chip" data-v="green"><i class="swatch" style="background:#3f8a4f"></i>Green</button>
+        <button class="chip" data-v="red"><i class="swatch" style="background:#c8423f"></i>Red</button>
+      </div>
+      <div style="height:8px"></div>
+      <div class="chips" data-group="headwear"><button class="chip on" data-v="none">No hat</button><button class="chip" data-v="cap">Cap</button><button class="chip" data-v="hat">Hat</button><button class="chip" data-v="beanie">Beanie</button></div>
+
+      <h2>Try it yourself</h2>
+      <label style="display:flex;gap:10px;align-items:center;color:var(--text);font-size:15px">
+        <input type="checkbox" id="browserCall" checked style="width:auto"> Let me take a call as one of the shops, in this browser</label>
+      <p class="note">Demo: the town's shops are simulated, because we don't phone real businesses about a made-up person. One shop is you: when the search reaches it, your browser rings and you talk to the AI caller live. A real deployment calls real businesses and notifies the local police at the same moment.</p>
+      <button class="alarm" id="go" style="margin-top:14px">Start searching now</button>
+      <div class="err" id="goErr"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const CENTER = [-122.4184, 37.7524];
+const KEY = "searchlight_profile_id";
+const $ = (id) => document.getElementById(id);
+// OpenFreeMap: free vector tiles, no API key (openfreemap.org)
+const style = "https://tiles.openfreemap.org/styles/positron";
+
+// chip groups: single-select
+const picked = {};
+document.querySelectorAll(".chips[data-group]").forEach((g) => {
+  const on = g.querySelector(".chip.on"); if (on) picked[g.dataset.group] = on.dataset.v;
+  g.addEventListener("click", (e) => {
+    const c = e.target.closest(".chip"); if (!c) return;
+    g.querySelectorAll(".chip").forEach((x) => x.classList.remove("on"));
+    c.classList.add("on"); picked[g.dataset.group] = c.dataset.v;
+  });
+});
+
+// ---------------- profile view
+let pins = [], profileMap, markers = [];
+function renderPins() {
+  markers.forEach((m) => m.remove()); markers = [];
+  $("pins").innerHTML = pins.map((p, i) =>
+    `<div class="pin"><span>${p.label}</span><button class="link" data-i="${i}">Remove</button></div>`).join("");
+  pins.forEach((p) => markers.push(new maplibregl.Marker({ color: "#8ab4f8" }).setLngLat([p.lon, p.lat]).addTo(profileMap)));
+}
+$("pins").addEventListener("click", (e) => { const i = e.target.dataset.i; if (i !== undefined) { pins.splice(+i, 1); renderPins(); } });
+
+function showProfileForm() {
+  $("profileView").hidden = false; $("readyView").hidden = true; $("startView").hidden = true;
+  if (!profileMap) {
+    profileMap = new maplibregl.Map({ container: "profileMap", style, center: CENTER, zoom: 13.2 });
+    profileMap.on("click", (e) => {
+      pins.push({ label: picked.pinLabel || "Other", lat: e.lngLat.lat, lon: e.lngLat.lng }); renderPins();
+    });
+  }
+}
+
+$("save").onclick = async () => {
+  $("saveErr").textContent = "";
+  const profile = {
+    name: $("name").value.trim(), age: $("age").value ? +$("age").value : null,
+    sex: picked.sex || null, height: $("height").value.trim() || null,
+    usual_clothing: $("clothing").value.trim() || null, walking_aid: picked.walking_aid || "none",
+    language: $("language").value.trim() || "English", places: pins, notes: $("notes").value.trim() || null,
+  };
+  if (!profile.name) { $("saveErr").textContent = "Please add their name."; return; }
+  const fd = new FormData(); fd.append("profile", JSON.stringify(profile));
+  if ($("photo").files[0]) fd.append("photo", $("photo").files[0]);
+  const r = await fetch("/api/profiles", { method: "POST", body: fd });
+  if (!r.ok) { $("saveErr").textContent = (await r.json()).detail || "Could not save."; return; }
+  localStorage.setItem(KEY, (await r.json()).profile_id);
+  showReady();
+};
+
+// ---------------- ready view
+let profile = null;
+async function showReady() {
+  const id = localStorage.getItem(KEY);
+  const r = id && await fetch(`/api/profiles/${id}`);
+  if (!r || !r.ok) { localStorage.removeItem(KEY); return showProfileForm(); }
+  profile = await r.json();
+  $("profileView").hidden = true; $("startView").hidden = true; $("readyView").hidden = false;
+  const pron = profile.sex === "male" ? "He's" : profile.sex === "female" ? "She's" : "They're";
+  $("missing").textContent = `${pron} missing. Start searching.`;
+  $("pName").textContent = profile.name;
+  $("pDesc").textContent = [profile.age && `${profile.age}`, profile.walking_aid !== "none" && profile.walking_aid,
+                            `${profile.places.length} place${profile.places.length === 1 ? "" : "s"} saved`].filter(Boolean).join(", ");
+  $("pPhoto").src = profile.has_photo ? `/api/profiles/${id}/photo` : "";
+}
+$("edit").onclick = () => { localStorage.removeItem(KEY); pins = []; showProfileForm(); };
+
+// ---------------- start view
+let seenMap, seenMarker, lastSeen = null;
+function setSeen(lat, lon) {
+  lastSeen = { lat, lon };
+  if (seenMarker) seenMarker.remove();
+  seenMarker = new maplibregl.Marker({ color: "#e35d5b" }).setLngLat([lon, lat]).addTo(seenMap);
+}
+$("missing").onclick = () => {
+  $("readyView").hidden = true; $("startView").hidden = false;
+  const chips = profile.places.map((p, i) => `<button class="chip" data-i="${i}">${p.label}</button>`);
+  chips.push(`<button class="chip" data-geo="1">Where I am now</button>`);
+  $("seenChips").innerHTML = chips.join("");
+  if (!seenMap) {
+    seenMap = new maplibregl.Map({ container: "seenMap", style, center: CENTER, zoom: 13.6 });
+    seenMap.on("click", (e) => { $("seenChips").querySelectorAll(".chip").forEach((x) => x.classList.remove("on")); setSeen(e.lngLat.lat, e.lngLat.lng); });
+  }
+  const home = profile.places.find((p) => p.label === "Home");
+  if (home) { setSeen(home.lat, home.lon); seenMap.setCenter([home.lon, home.lat]); }
+};
+$("seenChips").addEventListener("click", (e) => {
+  const c = e.target.closest(".chip"); if (!c) return;
+  $("seenChips").querySelectorAll(".chip").forEach((x) => x.classList.remove("on")); c.classList.add("on");
+  if (c.dataset.geo) {
+    navigator.geolocation?.getCurrentPosition((pos) => { setSeen(pos.coords.latitude, pos.coords.longitude);
+      seenMap.setCenter([pos.coords.longitude, pos.coords.latitude]); },
+      () => { $("goErr").textContent = "Couldn't get your location. Tap the map instead."; });
+  } else {
+    const p = profile.places[+c.dataset.i]; setSeen(p.lat, p.lon); seenMap.setCenter([p.lon, p.lat]);
+  }
+});
+
+$("go").onclick = async () => {
+  $("goErr").textContent = "";
+  if (!lastSeen) { $("goErr").textContent = "Show where they were last seen first."; return; }
+  const body = { last_seen_lat: lastSeen.lat, last_seen_lon: lastSeen.lon, minutes_ago: +(picked.ago || 2),
+                 wearing: { top_color: picked.top_color || null, headwear: picked.headwear || null }, speed: 6 };
+  body.browser = $("browserCall").checked;
+  const r = await fetch(`/api/profiles/${localStorage.getItem(KEY)}/start`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) { $("goErr").textContent = d.detail || "Could not start."; return; }
+  const q = new URLSearchParams({ search: d.search_id });
+  if (d.judge_place_name) q.set("shop", d.judge_place_name);
+  location.href = `/?${q}`;
+};
+
+localStorage.getItem(KEY) ? showReady() : showProfileForm();
+</script>
+</body>
+</html>

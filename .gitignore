@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.env
+data/towns/*
+!data/towns/sf_big/
+cache/
+data/profiles/
+submission/
+.DS_Store

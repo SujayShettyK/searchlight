@@ -1,0 +1,30 @@
+{
+ "early_start/searchlight": {
+  "found_1h": 0.8333333333333334,
+  "found_4h": 0.95,
+  "median_min": 28.0,
+  "calls": 394.9166666666667,
+  "cost": 38.64078768581996
+ },
+ "early_start/combined": {
+  "found_1h": 0.9333333333333333,
+  "found_4h": 0.9833333333333333,
+  "median_min": 27.125,
+  "calls": 2568.516666666667,
+  "cost": 51.3265406917075
+ },
+ "more_lines/searchlight": {
+  "found_1h": 0.7666666666666667,
+  "found_4h": 0.9166666666666666,
+  "median_min": 40.5,
+  "calls": 289.6333333333333,
+  "cost": 28.483601752675625
+ },
+ "more_lines/combined": {
+  "found_1h": 0.75,
+  "found_4h": 0.9666666666666667,
+  "median_min": 37.125,
+  "calls": 2494.5333333333333,
+  "cost": 44.222742886601125
+ }
+}

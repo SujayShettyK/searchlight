@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="760" viewBox="0 0 1600 760">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&amp;display=swap');
+    text { font-family: Overpass, Helvetica, Arial, sans-serif; fill: #16181b; }
+    .h { font-size: 23px; font-weight: 800; }
+    .b { font-size: 17px; fill: #4d535b; }
+    .f { font-size: 15px; fill: #7a8088; }
+    .lbl { font-size: 15px; font-weight: 600; fill: #2b62c9; }
+    .box { fill: #ffffff; stroke: #d3d8de; stroke-width: 1.5; }
+    .main { fill: #ffffff; stroke: #2b62c9; stroke-width: 2; }
+    .arr { stroke: #2b62c9; stroke-width: 2.5; fill: none; marker-end: url(#a); }
+    .two { stroke: #2b62c9; stroke-width: 2.5; fill: none; marker-end: url(#a); marker-start: url(#s); }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2b62c9"/></marker>
+    <marker id="s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2b62c9"/></marker>
+  </defs>
+  <rect width="1600" height="760" fill="#f5f7fa"/>
+  <text x="40" y="58" style="font-size:30px;font-weight:800">Searchlight: how one search runs</text>
+
+  <!-- family or police -->
+  <rect class="box" x="40" y="150" width="250" height="160" rx="12"/>
+  <text class="h" x="62" y="190">Family or police</text>
+  <text class="b" x="62" y="222">Starts a search with a</text>
+  <text class="b" x="62" y="246">description, where they</text>
+  <text class="b" x="62" y="270">were last seen, places</text>
+  <text class="b" x="62" y="294">they might go</text>
+
+  <!-- engine -->
+  <rect class="main" x="380" y="110" width="490" height="390" rx="12"/>
+  <text class="h" x="404" y="152">Search engine</text>
+  <text class="b" x="404" y="192">4,000 possible walks on the real streets</text>
+  <text class="f" x="404" y="215">particle filter on OpenStreetMap, walking calibrated to</text>
+  <text class="f" x="404" y="235">published lost-person data</text>
+  <text class="b" x="404" y="275">Bayes' rule on every answer</text>
+  <text class="f" x="404" y="298">"not seen" counts as much as that clerk would notice</text>
+  <text class="b" x="404" y="338">Calls the shops most likely to have seen her</text>
+  <text class="f" x="404" y="361">greedy submodular choice, near-best by proof</text>
+  <text class="b" x="404" y="401">Sends police where she will be in 5 minutes</text>
+  <text class="f" x="404" y="424">optimal search along streets, as in the Coast Guard's SAROPS</text>
+  <text class="f" x="404" y="478">Python and NumPy on Google Cloud Run</text>
+
+  <!-- twilio -->
+  <rect class="box" x="970" y="110" width="320" height="200" rx="12"/>
+  <text class="h" x="992" y="152">Twilio Voice</text>
+  <text class="b" x="992" y="186">ConversationRelay: live</text>
+  <text class="b" x="992" y="210">speech to text and back,</text>
+  <text class="b" x="992" y="234">barge-in, phone-menu keys,</text>
+  <text class="b" x="992" y="258">answering-machine detection</text>
+  <text class="f" x="992" y="290">Voice JS SDK for browser calls</text>
+
+  <!-- phones -->
+  <rect class="box" x="1370" y="110" width="190" height="200" rx="12"/>
+  <text class="h" x="1392" y="152">Phones</text>
+  <text class="b" x="1392" y="186">Shops nearby,</text>
+  <text class="b" x="1392" y="210">dozens at once</text>
+  <text class="f" x="1392" y="250">In the demo: the</text>
+  <text class="f" x="1392" y="272">judge's own phone</text>
+
+  <!-- call agent -->
+  <rect class="box" x="970" y="380" width="320" height="180" rx="12"/>
+  <text class="h" x="992" y="422">Call agent</text>
+  <text class="b" x="992" y="456">Gemini reads each turn:</text>
+  <text class="b" x="992" y="480">seen? when? which way?</text>
+  <text class="b" x="992" y="504">A fixed script speaks, so it</text>
+  <text class="b" x="992" y="528">never invents facts</text>
+
+  <!-- map and police -->
+  <rect class="box" x="380" y="580" width="230" height="150" rx="12"/>
+  <text class="h" x="402" y="622">Live map</text>
+  <text class="b" x="402" y="656">Where she probably is,</text>
+  <text class="b" x="402" y="680">and why each answer</text>
+  <text class="b" x="402" y="704">moved it</text>
+  <rect class="box" x="640" y="580" width="230" height="150" rx="12"/>
+  <text class="h" x="662" y="622">Police units</text>
+  <text class="b" x="662" y="656">Routes every minute;</text>
+  <text class="b" x="662" y="680">empty streets count too</text>
+
+  <!-- arrows -->
+  <path class="arr" d="M290,230 L374,230"/>
+  <text class="lbl" x="298" y="218">the case</text>
+  <path class="arr" d="M870,170 L964,170"/>
+  <text class="lbl" x="878" y="158">who to call</text>
+  <path class="two" d="M1296,210 L1364,210"/>
+  <text class="lbl" x="1300" y="198">calls</text>
+  <path class="two" d="M1130,316 L1130,374"/>
+  <text class="lbl" x="1142" y="350">WebSocket: text in and out</text>
+  <path class="arr" d="M964,470 L876,470"/>
+  <text class="lbl" x="880" y="458">each answer,</text>
+  <text class="lbl" x="880" y="494">as evidence</text>
+  <path class="arr" d="M495,500 L495,574"/>
+  <text class="lbl" x="507" y="545">belief, live</text>
+  <path class="arr" d="M690,500 L690,574"/>
+  <text class="lbl" x="616" y="545">routes</text>
+  <path class="arr" d="M820,580 L820,506"/>
+  <text class="lbl" x="832" y="537">streets searched,</text>
+  <text class="lbl" x="832" y="557">as evidence</text>
+</svg>

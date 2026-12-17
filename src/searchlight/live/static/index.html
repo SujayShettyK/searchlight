@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Searchlight</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Overpass+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@twilio/voice-sdk@2.19.1/dist/twilio.min.js"></script>
+<style>
+  :root {
+    --bg: #ffffff; --page: #f3f4f6; --text: #15171a; --muted: #5f6368; --faint: #8a8f96; --line: #e3e5e8;
+    --blue: #1d4ed8; --sight: #d93025; --you: #0d9488; --ok: #188038;
+    /* Overpass: the open-source descendant of Highway Gothic, the US street-sign alphabet */
+    --sans: Overpass, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "Overpass Mono", ui-monospace, Menlo, monospace;
+    --colw: 440px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page); color: var(--text);
+    font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; cursor: pointer; }
+  p, h1, h2, h3 { margin: 0; }
+
+  .stagemap { position: fixed; top: 0; bottom: 0; right: 0; left: var(--colw); }
+  #map { position: absolute; inset: 0; }
+
+  /* the one column */
+  .col { position: fixed; top: 0; bottom: 0; left: 0; width: var(--colw); z-index: 10; background: var(--bg);
+    border-right: 1px solid var(--line); display: flex; flex-direction: column; box-shadow: 4px 0 24px rgba(0,0,0,0.05); }
+  .col-head { padding: 24px 32px 0; display: grid; gap: 18px; }
+  .word { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+  .progress { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .progress span { display: grid; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--faint); transition: color .4s; }
+  .progress span::before { content: ""; height: 3px; border-radius: 2px; background: var(--line); transition: background .4s; }
+  .progress span.done { color: var(--muted); } .progress span.done::before { background: #9fb4ea; }
+  .progress span.on { color: var(--text); } .progress span.on::before { background: var(--blue); }
+  .simnote { font-size: 14px; color: var(--muted); }
+  .col-body { flex: 1; overflow-y: auto; padding: 24px 32px; display: grid; gap: 28px; align-content: start; }
+  .col-foot { padding: 14px 32px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  /* intro */
+  .intro { display: grid; gap: 22px; }
+  .intro h1 { font-weight: 800; font-size: 34px; line-height: 1.12; letter-spacing: -0.02em; }
+  .intro .lede { font-size: 17px; color: var(--muted); }
+  .stories { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .story { text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+    display: grid; gap: 2px; color: var(--text); }
+  .story b { font-size: 16px; } .story span { font-size: 14px; color: var(--muted); }
+  .story:hover { border-color: #c3c7cc; }
+  .story.on { border: 2px solid var(--text); padding: 11px 13px; }
+  .steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+  .steps li { display: flex; gap: 14px; align-items: baseline; font-size: 17px; font-weight: 600; }
+  .steps .n { font-family: var(--mono); font-size: 14px; color: var(--blue); }
+  .primary { width: 100%; background: var(--text); color: #fff; border: 0; border-radius: 8px; padding: 16px 24px;
+    font-weight: 700; font-size: 17px; }
+  .primary:hover { background: #2b2e33; } .primary:disabled { opacity: .6; }
+  .small { font-size: 14px; color: var(--muted); }
+
+  /* live */
+  .person .nm { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; }
+  .person .ds { font-size: 15px; color: var(--muted); margin-top: 2px; }
+  .photo { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; float: right; margin-left: 12px; }
+  .now { display: grid; gap: 8px; min-height: 104px; align-content: start; }
+  .now .cap { font-size: 26px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+  .now .cap.in { animation: rise .5s cubic-bezier(.2,.7,.2,1) both; }
+  .now .sub { font-size: 16px; color: var(--muted); }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .nums div { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; }
+  .nums span { font-size: 13.5px; color: var(--muted); font-weight: 600; }
+  .nums b { font-family: var(--mono); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+  .speed { font-size: 14px; color: var(--muted); }
+  .speed b { color: var(--blue); }
+  .tl-h { font-size: 14px; font-weight: 700; color: var(--muted); }
+  .tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .tl li { display: grid; grid-template-columns: 12px 46px 1fr; gap: 6px; align-items: baseline; font-size: 15.5px; animation: rise .4s both; }
+  .tl li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #c3c7cc; transform: translateY(-1px); }
+  .tl .t { font-family: var(--mono); font-size: 13px; color: var(--faint); }
+  .tl li.sighting::before { background: var(--sight); }
+  .tl li.you::before { background: var(--you); } .tl li.you .x { color: var(--you); font-weight: 600; }
+  .tl li.found::before { background: var(--ok); } .tl li.found .x { color: var(--ok); font-weight: 700; }
+  .tl li.police::before, .tl li.start::before { background: var(--text); }
+
+  /* result */
+  .result { display: grid; gap: 18px; }
+  .result h2 { font-size: 34px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+  .result .sub { font-size: 17px; color: var(--muted); }
+  .versus { display: grid; gap: 12px; }
+  .versus .vs-h { font-size: 15px; font-weight: 600; }
+  .versus .row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 16px; font-weight: 600; }
+  .versus .row b { font-family: var(--mono); font-size: 20px; }
+  .versus .bar { grid-column: 1 / -1; height: 10px; border-radius: 5px; background: var(--page); overflow: hidden; }
+  .versus .bar i { display: block; height: 100%; width: 0; background: var(--blue); border-radius: 5px; transition: width 1.4s cubic-bezier(.2,.7,.2,1) .3s; }
+  .versus .row.them .bar i { background: #b8bec6; }
+
+  /* controls */
+  .chip { background: var(--bg); border: 1px solid var(--line); color: var(--text); padding: 8px 14px; border-radius: 8px;
+    font-size: 14.5px; font-weight: 600; }
+  .chip:hover { border-color: #c3c7cc; }
+  .chip.on { border-color: var(--text); }
+  a.quiet { color: var(--muted); font-size: 14.5px; text-decoration: none; margin-left: auto; }
+  a.quiet:hover { color: var(--text); }
+  .ring { display: grid; gap: 6px; font-size: 14.5px; }
+  .ring input { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 17px; color: var(--text); }
+  .ring small { font-size: 13px; color: var(--muted); }
+  details.opts { width: 100%; font-size: 14.5px; color: var(--muted); }
+  details.opts summary { cursor: pointer; }
+  details.opts .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  details.opts label { display: grid; gap: 4px; font-size: 13.5px; }
+  details.opts label.wide { grid-column: 1 / -1; }
+  details.opts input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--text); }
+
+  /* legend on the map */
+  .legend { position: absolute; z-index: 3; left: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 6px 16px;
+    padding: 8px 14px; border-radius: 8px; background: rgba(255,255,255,0.94); box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+    font-size: 13.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .follow { position: absolute; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%); box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+
+  /* the maths view: each dot one possible path, one update at a time */
+  .mathbtn { position: absolute; z-index: 3; top: 16px; right: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); font-size: 15px; }
+  .mathbtn.on { background: var(--text); color: #fff; border-color: var(--text); }
+  .mathcard { position: absolute; z-index: 3; top: 16px; left: 16px; width: min(380px, calc(100% - 200px)); padding: 16px 18px;
+    border-radius: 10px; background: rgba(255,255,255,0.97); box-shadow: 0 2px 14px rgba(0,0,0,0.1); display: grid; gap: 6px; }
+  .mathcard .k { font-size: 13.5px; font-weight: 700; color: var(--blue); }
+  .mathcard .h { font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+  .mathcard .h.in { animation: rise .5s cubic-bezier(.2,.7,.2,1) both; }
+  .mathcard .s { font-size: 15.5px; color: var(--muted); }
+  .mathcard .eq { font-size: 17px; font-weight: 600; color: var(--blue); font-variant-numeric: tabular-nums; }
+  .mathcard .eq:empty { display: none; }
+  .mathcard .f { font-size: 13.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; display: grid; gap: 2px; }
+
+  /* the call: one clear moment */
+  .callscreen { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(243,244,246,0.97); }
+  .callscreen .inner { width: min(620px, 92vw); display: grid; gap: 20px; text-align: center; justify-items: center;
+    animation: rise .45s cubic-bezier(.2,.7,.2,1) both; }
+  .callscreen .kick { font-size: 16px; font-weight: 700; color: var(--ok); }
+  .callscreen h2 { font-weight: 800; font-size: clamp(34px, 4.4vw, 52px); line-height: 1.08; letter-spacing: -0.02em; }
+  .callscreen .role { font-size: 18px; color: var(--muted); }
+  .direction { max-width: 520px; padding: 16px 18px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line);
+    font-size: 19px; line-height: 1.45; text-align: left; }
+  .direction b { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
+  .ringwrap { position: relative; display: grid; }
+  .ringwrap::before, .ringwrap::after { content: ""; position: absolute; inset: 0; border-radius: 10px; border: 2px solid var(--ok);
+    opacity: 0; animation: halo 2s ease-out infinite; pointer-events: none; }
+  .ringwrap::after { animation-delay: 1s; }
+  .actions { display: flex; gap: 14px; justify-content: center; }
+  .btn { border: 0; border-radius: 10px; padding: 16px 34px; font-weight: 700; font-size: 17px; }
+  .btn.answer { background: var(--ok); color: #fff; }
+  .btn.hang { background: var(--sight); color: #fff; }
+  .btn.ghost { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+  .subs { width: 100%; display: grid; gap: 14px; text-align: left; max-height: 46vh; overflow: hidden; align-content: end; }
+  .subs .ln { display: grid; gap: 2px; opacity: 0.45; transition: opacity .4s; }
+  .subs .ln.last { opacity: 1; }
+  .subs .who { font-size: 14px; font-weight: 700; color: var(--muted); }
+  .subs .them .who { color: var(--you); }
+  .subs .say { font-size: 21px; line-height: 1.4; }
+  .meter { display: flex; gap: 20px; font-size: 14px; color: var(--muted); }
+  .meter span { display: inline-flex; align-items: center; gap: 8px; }
+  .meter i { width: 60px; height: 4px; border-radius: 2px; background: var(--line); position: relative; overflow: hidden; }
+  .meter i::after { content: ""; position: absolute; inset: 0; background: currentColor; transform-origin: left;
+    transform: scaleX(var(--v, 0)); transition: transform .08s linear; }
+  .meter .you { color: var(--you); } .meter .us { color: var(--blue); }
+
+  /* how it works */
+  .sheet { position: fixed; z-index: 35; top: 0; left: 0; bottom: 0; width: min(500px, 100vw); padding: 72px 36px 36px; background: var(--bg);
+    border-right: 1px solid var(--line); box-shadow: 10px 0 40px rgba(0,0,0,0.12); overflow-y: auto; display: grid; gap: 24px;
+    align-content: start; animation: slide .35s cubic-bezier(.2,.7,.2,1) both; }
+  .sheet h3 { font-size: 19px; font-weight: 700; }
+  .sheet p { font-size: 16px; color: var(--muted); margin-top: 4px; }
+  .sheet .x { position: absolute; top: 20px; right: 24px; }
+
+  /* map marks */
+  .mk { display: flex; align-items: center; gap: 6px; pointer-events: none; }
+  .mk span { font-size: 13px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: #fff; color: var(--text);
+    white-space: nowrap; box-shadow: 0 1px 6px rgba(0,0,0,0.12); }
+  .mk i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+  .mk.seen i { background: var(--sight); }
+  .mk.unit i { background: var(--text); }
+  .mk.unit span { background: var(--text); color: #fff; }
+  .mk.shop i { background: var(--you); width: 14px; height: 14px; }
+  .mk.shop span { color: var(--you); }
+  .mk.truth i { background: #fff; border: 3px solid var(--sight); width: 16px; height: 16px; }
+  .mk.pulse i { animation: beat 2s ease-in-out infinite; }
+  .ripple { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--blue); pointer-events: none; animation: ping 1.4s ease-out forwards; }
+  .ripple.sight { border-color: var(--sight); animation-duration: 2.2s; }
+  .maplibregl-popup-content { border-radius: 8px; padding: 10px 12px; font: 14px/1.45 var(--sans); box-shadow: 0 4px 18px rgba(0,0,0,0.15); }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes slide { from { transform: translateX(-24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes ping { from { transform: scale(0.6); opacity: 0.9; } to { transform: scale(4.5); opacity: 0; } }
+  @keyframes halo { from { transform: scale(1); opacity: 0.7; } to { transform: scale(1.25, 1.6); opacity: 0; } }
+  @keyframes beat { 50% { box-shadow: 0 0 0 8px rgba(217,48,37,0); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  @media (max-width: 860px) {
+    :root { --colw: 100vw; }
+    .stagemap { left: 0; bottom: 56vh; }
+    .col { top: 44vh; border-right: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+    .col.intro-mode { top: 0; border-radius: 0; }
+    .col-head, .col-body { padding-left: 20px; padding-right: 20px; } .col-foot { padding: 12px 20px 14px; }
+    .intro h1 { font-size: 28px; } .now .cap { font-size: 22px; } .nums b { font-size: 20px; }
+    .legend { display: none; }
+    .mathcard { width: calc(100% - 32px); top: 60px; padding: 12px 14px; } .mathcard .h { font-size: 18px; } .mathcard .s { font-size: 14.5px; }
+  }
+</style>
+</head>
+<body>
+<div class="stagemap"><div id="map"></div>
+  <button class="chip follow" id="follow" type="button" hidden>Follow the search</button>
+  <button class="chip mathbtn" id="mathsBtn" type="button" hidden>Show the maths</button>
+  <div class="mathcard" id="mathCard" hidden>
+    <span class="k">The maths, live</span>
+    <p class="h" id="mHead"></p>
+    <p class="eq" id="mEq"></p>
+    <p class="s" id="mSub"></p>
+    <div class="f" id="mFoot"></div>
+  </div>
+  <div class="legend" id="legend" hidden>
+    <span><i style="background:rgba(29,78,216,0.55)"></i><span id="lgArea">Likely area</span></span>
+    <span><i style="background:#9aa0a6"></i>Shop called (simulated)</span>
+    <span><i style="background:var(--sight)"></i>Sighting</span>
+    <span><i style="background:var(--text)"></i>Police</span>
+    <span><i style="background:var(--you)"></i>You</span>
+    <span id="lgWater" hidden><i style="background:#7dd3fc;box-shadow:inset 0 0 0 1.5px #0369a1"></i>Water nearby</span>
+  </div>
+</div>
+
+<aside class="col intro-mode" id="col">
+  <div class="col-head">
+    <span class="word">Searchlight</span>
+    <div class="progress" id="progress" hidden>
+      <span data-ch="1">Missing</span><span data-ch="2">Calling</span><span data-ch="3">Your call</span><span data-ch="4">Found</span>
+    </div>
+    <p class="simnote" id="simnote" hidden>Simulated town. Your call is real.</p>
+  </div>
+
+  <div class="col-body">
+    <section class="intro" id="intro">
+      <div class="stories" id="stories">
+        <button class="story" data-story="dementia" type="button"><b>Dementia</b><span>An older woman walked out</span></button>
+        <button class="story" data-story="autism_child" type="button"><b>Autism</b><span>A child slipped away</span></button>
+      </div>
+      <h1 id="iHead">Margaret walked out of her home 20 minutes ago.</h1>
+      <p class="lede" id="iLede">She has dementia and may not know where she is.</p>
+      <ol class="steps">
+        <li><span class="n">1</span><span>Searchlight phones every shop nearby.</span></li>
+        <li><span class="n">2</span><span>One call comes to you.</span></li>
+        <li><span class="n">3</span><span>Your answer moves the search.</span></li>
+      </ol>
+      <label class="ring">
+        <span>Your phone number, so one shop's call rings you</span>
+        <input id="phone" type="tel" placeholder="+1 415 555 0100" inputmode="tel" autocomplete="tel">
+        <small>With the country code. Leave it empty to answer in this browser.</small>
+      </label>
+      <button class="primary" id="startBtn" type="button">Start</button>
+      <p class="small">About 3 minutes. Simulated town; your call is real.</p>
+    </section>
+
+    <section id="live" hidden style="display:grid;gap:28px">
+      <div class="person"><img id="photo" class="photo" alt="" hidden><div class="nm" id="pname"></div><div class="ds" id="pdesc"></div></div>
+      <div class="now">
+        <p class="cap" id="capMain"></p>
+        <p class="sub" id="capSub"></p>
+      </div>
+      <div style="display:grid;gap:10px">
+        <div class="nums">
+          <div><span>Missing</span><b id="clock">0:20</b></div>
+          <div><span>Shops called</span><b id="ncalls">0</b></div>
+          <div title="Half the probability lies within this distance of the most likely spot"><span>Search radius</span><b id="r50">—</b></div>
+        </div>
+        <p class="speed" id="speedNote"></p>
+      </div>
+      <div class="result" id="result" hidden>
+        <h2 id="rHead"></h2>
+        <p class="sub" id="rLede"></p>
+        <div class="versus" id="versus">
+          <p class="vs-h">Found within an hour, across 60 simulated searches</p>
+          <div class="row"><span>Searchlight</span><b id="vsUs"></b><div class="bar"><i id="vsUsBar"></i></div></div>
+          <div class="row them"><span>Today's robocall alert</span><b id="vsThem"></b><div class="bar"><i id="vsThemBar"></i></div></div>
+          <p class="small">Both were tested on the same simulated cases. This demo doesn't send a robocall: the comparison comes from that test.</p>
+        </div>
+        <button class="primary" id="next" type="button">Try another</button>
+      </div>
+      <div style="display:grid;gap:12px">
+        <span class="tl-h">What happened</span>
+        <ul class="tl" id="tl"></ul>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-foot">
+    <button class="chip" id="howBtn" type="button">How it works</button>
+    <button class="chip" id="reveal" type="button" hidden title="Only possible in a simulation">Reveal <span class="nm1">Margaret</span></button>
+    <button class="chip" id="again" type="button" hidden>Restart</button>
+    <a class="quiet" id="famLink" href="/family">For families →</a>
+    <details class="opts" id="opts">
+      <summary>Settings</summary>
+      <div class="grid">
+        <label>Incident <input id="seed" value="63" inputmode="numeric"></label>
+        <label>Speed × <input id="speed" value="6" inputmode="numeric"></label>
+      </div>
+    </details>
+  </div>
+</aside>
+
+<div class="callscreen" id="call" hidden>
+  <div class="inner">
+    <span class="kick" id="cKicker">Incoming call from Searchlight</span>
+    <h2 id="cTitle"></h2>
+    <p class="role" id="cBody"></p>
+    <p class="small" id="cStats" hidden></p>
+    <div class="direction" id="cHint" hidden><b id="cHintLbl">What you know</b><span id="cHintText"></span></div>
+    <div class="subs" id="subs" hidden></div>
+    <div class="meter" id="meter" hidden><span class="us">Searchlight <i id="mUs"></i></span><span class="you">You <i id="mYou"></i></span></div>
+    <div class="actions">
+      <button class="btn ghost" id="decline" type="button">Decline</button>
+      <span class="ringwrap" id="answerWrap"><button class="btn answer" id="answer" type="button">Answer</button></span>
+      <button class="btn hang" id="hangup" type="button" hidden>Hang up</button>
+      <button class="btn ghost" id="closeCall" type="button" hidden>Back to the map</button>
+    </div>
+  </div>
+</div>
+
+<aside class="sheet" id="how" hidden>
+  <button class="chip x" id="howClose" type="button">Close</button>
+  <div><h3>1. Every possible walk</h3>
+    <p>From where the person was last seen, Searchlight follows 4,000 walks they could have taken on the real streets, drawn from how people in their situation really walk (published search-and-rescue data). Each dot on the map is one of them.</p></div>
+  <div><h3>2. Phone the shops that matter</h3>
+    <p>For every shop it works out the chance that its staff saw the person, from how many walks pass its door and when. It calls the shops with the best chances, dozens at once. An AI voice (Gemini on Twilio) describes the person and asks how long ago and which way.</p></div>
+  <div><h3>3. Bayes' rule on every answer</h3>
+    <p>Each walk's weight is multiplied by how well it fits the answer, then all weights are rescaled. “Not seen” fades the walks that pass that shop; “seen 7 minutes ago, heading west” strengthens the walks that were there then, going that way. A mistaken sighting fades because it doesn't fit the other answers.</p></div>
+  <div><h3>4. Police go where the walks will be</h3>
+    <p>Every minute the walks are rolled five minutes ahead, and each officer gets the route with the best chance of spotting the person there, covering what the other officer would miss. Streets they search without finding anyone count as answers too.</p></div>
+  <div><h3>5. The call itself</h3>
+    <p>Calls run on Twilio ConversationRelay: Twilio turns speech into text and back, live, while Searchlight decides what to say. Talk over it and it stops to listen. It presses keys to get through phone menus and leaves a short recorded message on voicemail. Gemini only reads what the person said (seen? when? which way? how sure?). The questions come from a fixed script, so it never makes up facts about a missing person.</p></div>
+  <div><h3>6. Does it work?</h3>
+    <p>On 60 simulated cases it had never seen, Searchlight found the person within an hour 88% of the time for dementia and 90% for a child, against 45% for today's one-way robocall. The streets and 3,720 shops are real; the person, the answers and the police here are simulated, and your call is real. Limits: only walking is modelled, and how often shop staff and police notice someone is an assumption, not a measurement.</p></div>
+  <div><h3>Who it's for</h3>
+    <p>Anyone lost on foot: a parent with dementia, a child with autism. Not for tracking people who don't want to be found.</p></div>
+</aside>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const params = new URLSearchParams(location.search);
+// Default incidents: the judge's shop is passed a few minutes before the call rings
+// (scripts/demo_replay.py picks them).
+const DEMO_SEEDS = { dementia: 63, autism_child: 79 };  // scripts/demo_replay.py: 30-32 min if answered (43 declined); 20-23 min (56 declined)
+let story = params.get("story") === "autism_child" ? "autism_child" : "dementia";
+let seed = +(params.get("seed") || DEMO_SEEDS[story]);
+$("seed").value = seed;
+const narrow = () => innerWidth <= 860;
+
+// ------------------------------------------------------------------ wording
+let person = { name: "Margaret", description: "" };
+let pr = { subj: "she", obj: "her", poss: "her" };
+function setPerson(name, description, kind = "dementia") {
+  person = { name, description, kind };
+  pr = /\b(woman|girl)\b/i.test(description) ? { subj: "she", obj: "her", poss: "her" }
+     : /\b(man|boy)\b/i.test(description) ? { subj: "he", obj: "him", poss: "his" } : { subj: "they", obj: "them", poss: "their" };
+  document.querySelectorAll(".nm1").forEach((e) => { e.textContent = name; });
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const pct = (b) => (b == null || b === "null" ? "?" : +b < 0.01 ? "<1%" : +b > 0.99 ? "99%" : `${Math.round(+b * 100)}%`);
+const shortDesc = (d) => cap(d.replace(/^an older (man|woman) /i, "").replace(/^in (his|her) /i, "in $1 "));
+function mins(t) { return `${Math.max(0, Math.round(t / 60))} min`; }
+const hm = (t) => { const m = Math.max(0, Math.floor(t / 60)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
+
+// ------------------------------------------------------------------ map
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://tiles.openfreemap.org/styles/positron",  // free light vector tiles, no API key
+  center: [-122.4245, 37.7525], zoom: 13.4, attributionControl: { compact: true },
+});
+const empty = { type: "FeatureCollection", features: [] };
+let layersReady = false, userMoved = false;
+
+map.on("load", () => {
+  for (const l of map.getStyle().layers) {
+    if (l.type === "symbol" && /poi|housenum|aerodrome|transit/i.test(l.id)) map.setLayoutProperty(l.id, "visibility", "none");
+  }
+  // "drawn": water a child may head for ("water" is taken by the base map's own layer)
+  for (const id of ["heat", "leads", "calls", "drawn"]) map.addSource(id, { type: "geojson", data: empty });
+  map.addLayer({ id: "drawn", type: "circle", source: "drawn", paint: {
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 16, 5],
+    "circle-color": "#7dd3fc", "circle-stroke-color": "#0369a1", "circle-stroke-width": 1, "circle-opacity": 0.8 } });
+  map.addLayer({ id: "heat", type: "heatmap", source: "heat", paint: {
+    "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 12, 10, 15, 20, 17, 30],
+    "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 12, 0.55, 16, 0.36],
+    "heatmap-opacity": 0.85,
+    "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
+      0, "rgba(29,78,216,0)", 0.15, "rgba(29,78,216,0.10)", 0.4, "rgba(29,78,216,0.22)",
+      0.7, "rgba(29,78,216,0.36)", 1, "rgba(29,78,216,0.52)"] } });
+  map.addLayer({ id: "paths", type: "circle", source: "heat", layout: { visibility: "none" }, paint: {
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 1.4, 15, 2.6, 17, 3.6],
+    "circle-color": "#1d4ed8", "circle-opacity": 0.45 } });
+  map.addLayer({ id: "leads", type: "line", source: "leads",
+    paint: { "line-color": "#1d4ed8", "line-width": 1.5, "line-opacity": 0.5, "line-dasharray": [2, 2] } });
+  const saw = ["==", ["get", "saw"], true];
+  const active = ["match", ["get", "status"], ["dialing", "talking"], true, false];
+  const belief = ["coalesce", ["get", "belief"], 0.3];
+  map.addLayer({ id: "calls", type: "circle", source: "calls", paint: {
+    "circle-radius": ["case", saw, ["+", 4, ["*", 6, belief]], active, 3.5, 3],
+    "circle-color": ["case", saw, "#d93025", active, "#1d4ed8", "#9aa0a6"],
+    "circle-opacity": ["case", saw, ["+", 0.25, ["*", 0.75, belief]], active, 0.9, ["==", ["get", "status"], "done"], 0.55, 0.3],
+    "circle-stroke-width": ["case", saw, 1.5, 0], "circle-stroke-color": "#ffffff" } });
+  map.on("click", "calls", (e) => {
+    const p = e.features[0].properties;
+    const what = { dialing: "Calling…", talking: "On the call", no_answer: "No answer", voicemail: "Voicemail" }[p.status]
+      || (p.saw === true ? `Reported a sighting: ${pct(p.belief)} likely it was ${person.name}` : `Hasn't seen ${pr.obj}`);
+    new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat)
+      .setHTML(`<b>${esc(p.name)}</b><br>${esc(what)}<br><span style="color:var(--faint)">Simulated call</span>`).addTo(map);
+  });
+  map.on("mouseenter", "calls", () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", "calls", () => { map.getCanvas().style.cursor = ""; });
+  for (const ev of ["dragstart", "wheel", "touchstart"]) map.on(ev, (e) => {
+    if (e.originalEvent && started) { userMoved = true; $("follow").hidden = false; }
+  });
+  layersReady = true;
+  if (waterPts.length) showWater(waterPts);
+  applyMaths();
+  if (lastFrame) render(lastFrame);
+});
+$("follow").onclick = () => { userMoved = false; $("follow").hidden = true; fitPending = true; if (lastFrame) maybeFit(lastFrame); };
+
+function marker(cls, label) {
+  const el = document.createElement("div");
+  el.className = `mk ${cls}`;
+  el.innerHTML = `<i></i>${label ? `<span>${esc(label)}</span>` : ""}`;
+  return new maplibregl.Marker({ element: el, anchor: "left", offset: [-7, 0] });
+}
+function ripple(at, cls = "") {
+  const el = document.createElement("div");
+  el.className = `ripple ${cls}`;
+  const m = new maplibregl.Marker({ element: el }).setLngLat([at[1], at[0]]).addTo(map);
+  setTimeout(() => m.remove(), cls ? 2300 : 1500);
+}
+function circle([lat, lon], r) {
+  const pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * 2 * Math.PI;
+    pts.push([lon + (r * Math.cos(a)) / (111320 * Math.cos((lat * Math.PI) / 180)), lat + (r * Math.sin(a)) / 110540]);
+  }
+  return { type: "Feature", geometry: { type: "LineString", coordinates: pts } };
+}
+function quantile(xs, q) { const s = xs.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; }
+
+let fitPending = true, fitSightings = 0, fitR = 0, firstFit = true;
+function maybeFit(f) {
+  if (!layersReady || !f.heat.length) return;
+  const sightings = f.calls.filter((c) => c.saw && (c.belief == null || c.belief >= 0.25)).length;
+  if (sightings > fitSightings || (fitR && (f.r50_m > fitR * 1.6 || f.r50_m < fitR / 1.6))) fitPending = true;
+  if (!fitPending || userMoved || !$("call").hidden) return;
+  const la = f.heat.map((h) => h[0]), lo = f.heat.map((h) => h[1]);
+  map.fitBounds([[quantile(lo, 0.04), quantile(la, 0.04)], [quantile(lo, 0.96), quantile(la, 0.96)]], {
+    padding: narrow() ? 24 : 80, maxZoom: 15.6, duration: firstFit ? 2400 : 1600, essential: true });
+  firstFit = false; fitPending = false; fitSightings = sightings; fitR = f.r50_m;
+}
+
+// ------------------------------------------------------------------ ringtone
+let audio = null, ringTimer = null;
+function ensureAudio() {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { audio = null; }
+}
+function ringOnce() {
+  if (!audio) return;
+  const t = audio.currentTime, g = audio.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.05);
+  g.gain.setValueAtTime(0.05, t + 1.9); g.gain.linearRampToValueAtTime(0, t + 2.0);
+  g.connect(audio.destination);
+  for (const hz of [440, 480]) { const o = audio.createOscillator(); o.frequency.value = hz; o.connect(g); o.start(t); o.stop(t + 2.0); }
+}
+function startRing() { stopRing(); ringOnce(); ringTimer = setInterval(ringOnce, 4000); }
+function stopRing() { clearInterval(ringTimer); ringTimer = null; }
+
+// ------------------------------------------------------------------ the call
+// phase: idle | ringing | connecting | oncall | ended | phone
+let phase = "idle", ringing = null, activeCall = null, device = null, endedAt = 0, judgeShop = params.get("shop");
+let declinedId = null, closeTimer = null, myResult = null;
+const showButtons = (...ids) => {
+  for (const id of ["decline", "answer", "hangup", "closeCall"]) $(id).hidden = !ids.includes(id);
+  $("answerWrap").hidden = !ids.includes("answer");
+};
+function hintText(inc) {
+  if (inc.passed === true) return `${esc(person.name)} walked past your door <b style="display:inline;font-size:inherit;color:inherit">${inc.minutes_ago} minutes ago, heading ${esc(inc.heading)}</b>.`;
+  if (inc.passed === false) return `${esc(person.name)} has not walked past your shop.`;
+  return `Say whether you saw ${pr.obj}.`;
+}
+function setPhase(p) {
+  phase = p;
+  $("call").hidden = p === "idle";
+  if (p === "ringing") startRing(); else stopRing();
+  if (p === "idle") fitPending = true;
+  if (p !== "idle") setChapter(3);
+}
+function openRinging(inc) {
+  ringing = inc; judgeShop = inc.name;
+  $("cKicker").textContent = "Incoming call from Searchlight";
+  $("cTitle").textContent = inc.name;
+  $("cBody").textContent = "You work here. Answer and tell the caller what you saw.";
+  $("cHintLbl").textContent = "What you know";
+  $("cHintText").innerHTML = hintText(inc); $("cHint").hidden = false;
+  $("subs").hidden = true; $("meter").hidden = true;
+  $("answer").disabled = false; $("answer").textContent = "Answer";
+  showButtons("decline", "answer");
+  setPhase("ringing");
+}
+async function answer() {
+  if (!ringing || !currentSearch) return;
+  stopRing();
+  $("answer").disabled = true; $("answer").textContent = "Connecting…";
+  setPhase("connecting");
+  try {
+    const r = await fetch(`/api/voice/token?search=${encodeURIComponent(currentSearch)}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "browser calls aren't set up on this server");
+    const t = await r.json();
+    device = new Twilio.Device(t.token, { codecPreferences: ["opus", "pcmu"] });
+    activeCall = await device.connect({ params: { search_id: currentSearch, place_id: String(ringing.place_id) } });
+    $("cKicker").textContent = `On the call at ${ringing.name}`;
+    $("cTitle").textContent = "Say hello";
+    $("cBody").textContent = "Wait for the question, then answer.";
+    $("subs").hidden = false; $("subs").innerHTML = ""; $("subs").dataset.html = "";
+    $("meter").hidden = false;
+    showButtons("hangup");
+    setPhase("oncall");
+    activeCall.on("volume", (inV, outV) => {
+      $("mYou").style.setProperty("--v", Math.min(1, inV * 2.2).toFixed(2));
+      $("mUs").style.setProperty("--v", Math.min(1, outV * 2.2).toFixed(2));
+    });
+    activeCall.on("disconnect", callEnded);
+    activeCall.on("cancel", callEnded);
+    activeCall.on("error", (e) => { $("cBody").textContent = `Call problem: ${e.message || e}`; });
+  } catch (e) {
+    $("cKicker").textContent = "Couldn't connect";
+    $("cTitle").textContent = ringing ? ringing.name : "";
+    $("cBody").textContent = `${e.message || e}. The search carries on without your call.`;
+    $("cHint").hidden = true;
+    showButtons("closeCall");
+    setPhase("ended");
+    decline();
+  }
+}
+function callEnded() {
+  if (phase !== "oncall") return;
+  if (device) { device.destroy(); device = null; }
+  activeCall = null; endedAt = Date.now();
+  $("cKicker").textContent = "Call ended";
+  $("cTitle").textContent = "Reading your answer…";
+  $("cBody").textContent = "";
+  $("cHint").hidden = true; $("meter").hidden = true;
+  showButtons("closeCall");
+  setPhase("ended");
+}
+async function decline() {
+  if (!ringing || !currentSearch) return;
+  const pid = ringing.place_id; declinedId = pid; ringing = null;
+  await fetch(`/api/searches/${currentSearch}/decline`, { method: "POST",
+    headers: { "content-type": "application/json" }, body: JSON.stringify({ place_id: pid }) }).catch(() => {});
+}
+$("answer").onclick = () => { ensureAudio(); answer(); };
+$("decline").onclick = () => { decline(); setPhase("idle"); };
+$("hangup").onclick = () => { if (activeCall) activeCall.disconnect(); };
+$("closeCall").onclick = () => setPhase("idle");
+
+function renderSubs(lines) {
+  const keep = lines.slice(-3);
+  const html = keep.map(([who, text], i) => {
+    const us = who.startsWith("us");
+    const quiet = !us && text.startsWith("(");
+    return `<div class="ln ${us ? "us" : "them"}${i === keep.length - 1 ? " last" : ""}"><span class="who">${us ? "Searchlight" : "You"}</span>` +
+      `<span class="say">${quiet ? "<i>(nothing heard)</i>" : esc(text)}</span></div>`;
+  }).join("");
+  const box = $("subs");
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+}
+// The judge's own call, as evidence for the voice agent (server.py: call_stats).
+function callStatsText(s) {
+  const times = s.replies === 1 ? "once" : `${s.replies} times`;
+  const fast = s.reply_s != null ? `, usually ${s.reply_s} s after hearing you` : "";
+  const cut = !s.interrupts ? "" : ` You cut in ${s.interrupts === 1 ? "once" : `${s.interrupts} times`}: it stopped to listen, then carried on.`;
+  return `On your call the agent replied ${times}${fast}.${cut}`;
+}
+function renderCall(f) {
+  if (phase === "idle" && f.incoming && !f.found && f.incoming.place_id !== declinedId) openRinging(f.incoming);
+  if (phase === "ringing" && !f.incoming) setPhase("idle");  // the ring timed out
+  const c = f.call;
+  if (phase === "idle" && c && !c.ended && !activeCall && !f.incoming && !endedAt) {
+    $("cKicker").textContent = `On the call at ${c.name} (your phone)`;
+    $("cTitle").textContent = "Listening…"; $("cBody").textContent = ""; $("cStats").hidden = true;
+    $("cHint").hidden = true; $("subs").hidden = false; $("meter").hidden = true;
+    showButtons(); setPhase("phone");
+  }
+  if (c && ["oncall", "ended", "phone"].includes(phase) && !(phase === "ended" && c.summary)) { $("subs").hidden = false; renderSubs(c.lines); }
+  if (c && phase === "phone" && c.ended) {
+    endedAt = Date.now(); showButtons("closeCall"); setPhase("ended");
+    $("cKicker").textContent = "Call ended"; $("cTitle").textContent = "Reading your answer…";
+  }
+  if (c && c.summary) myResult = c;
+  if (phase === "ended" && c && c.summary) {
+    $("cTitle").textContent = c.saw ? "Sighting added to the map." : "Added: not seen here.";
+    $("cBody").textContent = c.summary;
+    const s = c.stats;
+    $("cStats").hidden = !(s && s.replies);
+    if (s && s.replies) $("cStats").textContent = callStatsText(s);
+    $("cHint").hidden = true; $("subs").hidden = true;
+    if (!closeTimer) closeTimer = setTimeout(() => { if (phase === "ended") setPhase("idle"); }, 12000);
+  } else if (phase === "ended" && endedAt && Date.now() - endedAt > 25000) {
+    $("cTitle").textContent = "Call ended";
+  }
+}
+
+// ------------------------------------------------------------------ progress, now, timeline
+let chapter = 0;
+function setChapter(n) {
+  chapter = Math.max(chapter, n);
+  document.querySelectorAll("#progress span").forEach((s) => {
+    const k = +s.dataset.ch;
+    s.classList.toggle("on", k === chapter);
+    s.classList.toggle("done", k < chapter);
+  });
+}
+// one sentence at a time, held long enough to read
+let capText = "", capAt = 0;
+function setNow(main, sub, urgent = false) {
+  const now = performance.now();
+  if (main !== capText && (urgent || now - capAt > 5000)) {
+    const el = $("capMain");
+    el.classList.remove("in"); void el.offsetWidth; el.textContent = main; el.classList.add("in");
+    $("capSub").textContent = sub || "";
+    capText = main; capAt = now;
+  } else if (main === capText) {
+    $("capSub").textContent = sub || "";
+  }
+}
+function narrate(f, calls) {
+  const n = person.name;
+  if (phase === "ringing") return [`Your phone is ringing.`, `${ringing.name} is being called.`, true];
+  if (["oncall", "connecting", "phone"].includes(phase)) return ["You're on the call.", "The search runs in real time while you talk.", true];
+  const recent = f.log.filter((e) => ["sighting", "camera", "callback", "call"].includes(e.kind) && f.t - e.t < 240).pop();
+  if (recent && recent.kind === "call") {
+    return myResult && myResult.saw
+      ? ["Your answer moved the search.", `It now centres near ${recent.place}.`, true]
+      : ["Your answer narrowed the search.", `${cap(pr.subj)} is less likely near ${recent.place}.`, true];
+  }
+  if (recent && recent.kind !== "call") {
+    const b = (f.beliefs || {})[String(recent.place_id)];
+    if (b == null || b >= 0.5) return [`${recent.place} saw ${n}.`, `${pct(b)} likely it was ${pr.obj}. The search moves there.`];
+  }
+  if (!calls.length) return [`Working out where ${n} could be.`, ""];
+  if (f.units) return ["Police are checking the likeliest streets.", ""];
+  const eta = f.maths && f.maths.police_at;
+  return [`Phoning shops along ${pr.poss} likely path.`, eta ? `Police arrive at ${hm(eta)}.` : ""];
+}
+const KIND = {
+  sighting: (e, f) => [`${e.place} saw ${pr.obj} (${pct((f.beliefs || {})[String(e.place_id)])})`, "sighting"],
+  camera: (e, f) => [`${e.place}'s camera (${pct((f.beliefs || {})[String(e.place_id)])})`, "sighting"],
+  callback: (e) => [e.text, "sighting"],
+  police: () => ["Police start searching", "police"],
+  found: () => [`Found`, "found"],
+  call: (e) => [`Your answer: ${myResult && myResult.saw ? `you saw ${pr.obj}` : "not seen"}`, "you"],
+};
+function renderTimeline(f) {
+  const items = [{ t: 0, kind: "start", text: "Last seen" }, { t: startT ?? f.t, kind: "start", text: "Searchlight starts calling" }];
+  const mine = (f.calls.find((c) => c.real) || {}).id;
+  if (f.incoming || (f.call && !f.call.summary)) items.push({ t: f.t - 1, kind: "you", text: "Your phone rings" });
+  const seen = new Set();
+  for (const e of f.log) {
+    if (!KIND[e.kind] || (e.kind === "sighting" && e.place_id === mine)) continue;
+    const b = (f.beliefs || {})[String(e.place_id)];
+    if (["sighting", "camera"].includes(e.kind) && b != null && b < 0.5) continue;  // doubtful: on the map only
+    const [text, kind] = KIND[e.kind](e, f);
+    if (seen.has(text)) continue;
+    seen.add(text);
+    // A sighting is listed when it happened, not when the shop told us.
+    const at = ["sighting", "camera"].includes(e.kind) ? (f.seen_at || {})[String(e.place_id)] : null;
+    items.push({ t: at ?? e.t, kind, text });
+  }
+  items.sort((a, b) => b.t - a.t);
+  const keep = items.length > 6 ? [...items.slice(0, 5), items[items.length - 1]] : items;
+  const html = keep.map((e) => `<li class="${e.kind}"><span class="t">${hm(e.t)}</span><span class="x">${esc(e.text)}</span></li>`).join("");
+  if ($("tl").dataset.html !== html) { $("tl").innerHTML = html; $("tl").dataset.html = html; }
+}
+
+// ------------------------------------------------------------------ the result
+let resultShown = false;
+// Found within an hour, held-out test (README "Results": 60 simulated incidents per story).
+const RESULTS = { dementia: [88, 45], autism_child: [90, 45] };
+function renderResult(f) {
+  const done = f.found || f.t >= 4 * 3600 - 30;
+  if (!done || resultShown) return;
+  resultShown = true;
+  setChapter(4);
+  $("rHead").textContent = f.found ? `Found ${mins(f.found.t)} after ${pr.subj} went missing.` : "Not found in 4 hours.";
+  $("rLede").textContent = f.found
+    ? `Searchlight started calling ${mins(startT)} in, and officers reached ${pr.obj} ${mins(f.found.t - startT)} later.`
+    : "Some searches end this way.";
+  const [us, them] = RESULTS[person.kind === "autism_child" ? "autism_child" : "dementia"];
+  $("vsUs").textContent = `${us}%`; $("vsUsBar").dataset.w = us;
+  $("vsThem").textContent = `${them}%`; $("vsThemBar").dataset.w = them;
+  document.querySelector(".now").hidden = true; $("result").hidden = false;
+  $("col").querySelector(".col-body").scrollTop = 0;
+  requestAnimationFrame(() => document.querySelectorAll(".versus .bar i").forEach((i) => { i.style.width = `${i.dataset.w}%`; }));
+  if (!showTruth) toggleTruth();
+}
+$("next").onclick = () => { location.href = `/?story=${story}&seed=${seed + 1}`; };
+
+// ------------------------------------------------------------------ render
+let started = false, startT = null, currentSearch = null, socket = null, showTruth = false;
+let lastFrame = null, frameAt = 0;
+const markers = { seen: null, shop: null, truth: null, units: [] };
+const knownCalls = new Set(), knownSightings = new Set();
+
+function render(f) {
+  lastFrame = f; frameAt = performance.now();
+  if (startT == null) startT = f.t;
+  if (f.person) setPerson(f.person.name, f.person.description || "", f.person.kind);
+  if (f.person && f.person.water && f.person.water.length && !waterPts.length) showWater(f.person.water);
+  $("pname").textContent = person.name;
+  $("pdesc").textContent = f.person ? shortDesc(f.person.description) : "";
+  if (f.person && f.person.photo && $("photo").hidden) { $("photo").src = f.person.photo; $("photo").hidden = false; }
+  const calls = f.calls;
+  $("ncalls").textContent = calls.length;
+  $("r50").textContent = f.r50_m ? (f.r50_m < 1000 ? `${Math.round(f.r50_m / 10) * 10} m` : `${(f.r50_m / 1000).toFixed(1)} km`) : "—";
+  $("speedNote").innerHTML = f.found ? "" : f.speed > 1 ? `Time runs <b>${f.speed}× faster</b> in this demo.` : "Time runs normally during your call.";
+  setChapter(f.found ? 4 : calls.length ? 2 : 1);
+
+  renderCall(f);
+  const [main, sub, urgent] = narrate(f, calls);
+  setNow(main, sub, urgent);
+  renderTimeline(f);
+  renderResult(f);
+  renderMaths(f);
+  if (!layersReady) return;
+
+  map.getSource("heat").setData({ type: "FeatureCollection", features: f.heat.map(([la, lo]) => (
+    { type: "Feature", geometry: { type: "Point", coordinates: [lo, la] } })) });
+  map.getSource("leads").setData({ type: "FeatureCollection", features: f.leads.map((l) => circle(l.at, 150)) });
+  map.getSource("calls").setData({ type: "FeatureCollection", features: calls.filter((c) => !c.real).map((c) => (
+    { type: "Feature", properties: c, geometry: { type: "Point", coordinates: [c.at[1], c.at[0]] } })) });
+  let budget = knownCalls.size ? 40 : 0;
+  for (const c of calls) {
+    if (!knownCalls.has(c.id)) { knownCalls.add(c.id); if (budget-- > 0) ripple(c.at); }
+    if (c.saw && !knownSightings.has(c.id)) { knownSightings.add(c.id); if (c.belief == null || c.belief >= 0.5) ripple(c.at, "sight"); }
+  }
+  if (!markers.seen && f.last_seen) markers.seen = marker("seen", "Last seen").setLngLat([f.last_seen[1], f.last_seen[0]]).addTo(map);
+  const mine = calls.find((c) => c.real);
+  if (mine && !markers.shop) markers.shop = marker("shop", "You").setLngLat([mine.at[1], mine.at[0]]).addTo(map);
+  const units = f.units || [];
+  while (markers.units.length < units.length) {
+    const u = units[markers.units.length];
+    markers.units.push(marker("unit", "Police").setLngLat([u[1], u[0]]).addTo(map));
+  }
+  units.forEach((u, i) => markers.units[i].setLngLat([u[1], u[0]]));
+  if (showTruth && f.truth) {
+    markers.truth = markers.truth || marker("truth", `${person.name}`);
+    markers.truth.setLngLat([f.truth[1], f.truth[0]]).addTo(map);
+  } else if (markers.truth) markers.truth.remove();
+  maybeFit(f);
+}
+
+// the missing-for clock ticks between frames (frames arrive once a second)
+setInterval(() => {
+  const f = lastFrame;
+  if (!f) return;
+  const t = f.found ? f.found.t : f.t + ((performance.now() - frameAt) / 1000) * (f.speed || 1);
+  $("clock").textContent = hm(Math.min(t, f.t + (f.speed || 1) * 1.5));
+}, 250);
+
+// ------------------------------------------------------------------ the maths view
+// Each dot is one of the engine's possible paths (a weighted sample of its 4,000).
+// The card tells one update at a time, with the number the engine computed for it.
+let mathsOn = params.get("maths") !== "0", mathShown = null, mathAt = 0;  // on unless ?maths=0
+const PRIO = { intro: -1, wave: 0, plan: 0.5, police: 1, not_seen: 2, seen: 3 };
+const walkers = () => (person.kind === "autism_child" ? "children with autism" : "people with dementia");
+const odds = (p) => p / (1 - p);
+const num = (x) => (x >= 100 ? Math.round(x).toLocaleString() : x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toFixed(2));
+// Each card: headline, the update with the engine's own numbers, what it means.
+function mathText(e, f) {
+  const n = person.name, he = pr.subj, him = pr.obj;
+  if (e.kind === "intro") return [`${f.maths.paths.toLocaleString()} possible walks.`,
+    "P(walk | answers) ∝ P(walk) × P(answers | walk)",
+    `Each dot is one way ${n} could have gone, from how ${walkers()} walk. Every answer reweights them by Bayes' rule.`];
+  if (e.kind === "wave") return [`Calling ${e.n} shops.`,
+    e.p_batch != null ? `P(reaching a witness) = ${pct(e.p_batch)}` : "",
+    `Chosen one by one: each call adds the most chance of reaching a witness on top of the calls before it.`];
+  if (e.kind === "plan") return [`Police routes for the next ${e.horizon_min} minutes.`,
+    `P(spotting ${him} by then) = ${pct(e.p)}`,
+    `Each officer drives to where the walks will be, not where they were, and covers what the other would miss.`];
+  if (e.kind === "not_seen") {
+    const b = e.before, a = e.after;
+    if (b != null && a != null && b >= 0.01 && a < b) {
+      const pod = (b - a) / (b * (1 - a));
+      return [`${e.place}: “no”.`,
+        `${pct(b)} × (1 − ${pct(pod)}) ÷ (1 − ${pct(b)} × ${pct(pod)}) = ${pct(a)}`,
+        `Chance ${he} passed in the last half hour, before and after. Staff notice a passer-by ${pct(pod)} of the time, so a “no” lowers it without ruling it out.`];
+    }
+    return [`${e.place}: “no”.`, `${pct(e.moved)} of the chance moves to other streets`,
+      `Walks that pass ${e.place} fade by how likely staff were to notice ${him}.`];
+  }
+  if (e.kind === "seen") {
+    const b = e.before, a = e.after;
+    if (b != null && a != null && b > 0.001 && b < 0.999 && a < 0.999) {
+      const lr = odds(a) / odds(b);
+      const eq = `odds ${num(odds(b))} × ${num(lr)} = ${num(odds(a))}  →  ${pct(a)}`;
+      if (a < 0.2) return [`${e.place}: a “yes” that doesn't fit.`, eq,
+        `Few walks pass there then, so even ×${num(lr)} leaves ${pct(a)}: probably someone else.`];
+      return [`${e.place}: “yes”.`, eq,
+        `Walks that pass there then gain ×${num(lr)}. Now ${pct(a)} likely it was ${n}.`];
+    }
+    if (b != null && a != null && b >= 0.99) return [`${e.place}: “yes”.`, `${pct(b)} → ${pct(a)}`,
+      `The walks already agreed ${he} passed there then. This answer confirms it.`];
+    if (b != null && a != null && b <= 0.001) return [`${e.place}: a “yes” that doesn't fit.`, `<1% → ${pct(a)}`,
+      `No walk that fits the other answers passes there then. Probably someone who looks like ${him}.`];
+    if (b != null && a != null) return [`${e.place}: “yes”.`, `${pct(b)} → ${pct(a)}`,
+      `Chance ${he} passed there then, before and after. Walks that did gain weight.`];
+    return [`${e.place}: “yes”.`, "", `Walks that passed there then grow.`];
+  }
+  return [`Police haven't spotted ${him} yet.`, `${pct(e.moved)} of the chance moves elsewhere`,
+    `Walks that came within 40 m of a police car fade: driving past, an officer spots someone on the street about 4 times in 5.`];
+}
+// Newest events first by kind, but never the same kind twice running when another is
+// waiting, and the first police plan always gets its turn.
+let planShown = false;
+function nextMath(f) {
+  const fresh = (f.maths.events || []).filter((e) => e.t > mathShown.t || (e.t === mathShown.t && PRIO[e.kind] > PRIO[mathShown.kind]));
+  if (!fresh.length) return null;
+  const score = (e) => PRIO[e.kind] - (e.kind === mathShown.kind ? 3 : 0) + (e.kind === "plan" && !planShown ? 5 : 0);
+  const e = fresh.reduce((a, b) => (score(b) >= score(a) ? b : a));
+  if (e.kind === "plan") planShown = true;
+  return e;
+}
+function renderMaths(f) {
+  if (!mathsOn || !f.maths) return;
+  const now = performance.now();
+  if (!mathShown) { mathShown = { t: -1, kind: "intro" }; mathAt = now; }
+  else if (now - mathAt > 4500) {
+    const e = nextMath(f);
+    if (e) { mathShown = e; mathAt = now; const h = $("mHead"); h.classList.remove("in"); void h.offsetWidth; h.classList.add("in"); }
+  }
+  const [head, eq, sub] = mathText(mathShown, f);
+  $("mHead").textContent = head; $("mEq").textContent = eq; $("mSub").textContent = sub;
+  const r = f.r50_m < 1000 ? `${Math.round(f.r50_m / 10) * 10} m` : `${(f.r50_m / 1000).toFixed(1)} km`;
+  const eta = !f.units && f.maths.police_at && f.t < f.maths.police_at ? `<span>Police arrive at ${hm(f.maths.police_at)}.</span>` : "";
+  $("mFoot").innerHTML = `<span>${f.maths.paths.toLocaleString()} possible walks. Half are within ${r} of the centre.</span>${eta}`;
+}
+function applyMaths() {
+  $("mathsBtn").textContent = mathsOn ? "Hide the maths" : "Show the maths";
+  $("mathsBtn").classList.toggle("on", mathsOn);
+  $("mathCard").hidden = !mathsOn || !started;
+  $("lgArea").textContent = mathsOn ? "One possible walk" : "Likely area";
+  if (layersReady) {
+    map.setLayoutProperty("heat", "visibility", mathsOn ? "none" : "visible");
+    map.setLayoutProperty("paths", "visibility", mathsOn ? "visible" : "none");
+  }
+  if (mathsOn && lastFrame) renderMaths(lastFrame);
+}
+$("mathsBtn").onclick = () => { mathsOn = !mathsOn; mathShown = null; applyMaths(); };
+
+function toggleTruth() {
+  showTruth = !showTruth;
+  $("reveal").classList.toggle("on", showTruth);
+  $("reveal").innerHTML = showTruth ? `Hide ${esc(person.name)}` : `Reveal ${esc(person.name)}`;
+  if (lastFrame) render(lastFrame);
+}
+$("reveal").onclick = toggleTruth;
+$("again").onclick = () => { location.href = `/?story=${story}`; };
+$("howBtn").onclick = () => { $("how").hidden = false; };
+$("howClose").onclick = () => { $("how").hidden = true; };
+addEventListener("keydown", (e) => { if (e.key === "Escape") $("how").hidden = true; });
+
+function goLive() {
+  started = true;
+  $("col").classList.remove("intro-mode");
+  for (const id of ["intro", "opts", "famLink"]) $(id).hidden = true;
+  for (const id of ["live", "progress", "simnote", "legend", "reveal", "again", "mathsBtn"]) $(id).hidden = false;
+  applyMaths();
+  setTimeout(() => map.resize(), 50);
+}
+function connect(searchId) {
+  currentSearch = searchId;
+  goLive();
+  openSocket(searchId, 0);
+}
+// A dropped connection (network blip, phone screen locked) must not freeze the map:
+// reconnect with a growing pause; the server sends the current state on connect.
+function openSocket(searchId, attempt) {
+  if (socket) { socket.onclose = null; socket.close(); }
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/api/searches/${searchId}/ws`);
+  socket = ws;
+  let stopped = false;
+  ws.onopen = () => { attempt = 0; };
+  ws.onmessage = (m) => {
+    const f = JSON.parse(m.data);
+    if (f.type === "error") { stopped = true; setNow("The search stopped because of an error.", f.error, true); return; }
+    render(f);
+  };
+  ws.onclose = () => {
+    if (stopped || socket !== ws || currentSearch !== searchId || (lastFrame && lastFrame.search_id === searchId && lastFrame.found)) return;
+    if (attempt >= 30) { setNow("Lost the connection.", "Reload the page to try again.", true); return; }
+    setTimeout(() => { if (socket === ws) openSocket(searchId, attempt + 1); }, Math.min(500 * 2 ** attempt, 8000));
+  };
+}
+
+// ------------------------------------------------------------------ the story and the start
+let introPin = null;
+let waterPts = [];
+function showWater(pts) {
+  waterPts = pts;
+  $("lgWater").hidden = !pts.length;
+  if (!layersReady) return;
+  map.getSource("drawn").setData({ type: "FeatureCollection", features: pts.map(([la, lo]) => (
+    { type: "Feature", geometry: { type: "Point", coordinates: [lo, la] } })) });
+}
+async function loadStory() {
+  document.querySelectorAll(".story").forEach((b) => b.classList.toggle("on", b.dataset.story === story));
+  try {
+    const s = await (await fetch(`/api/demo/story?seed=${seed}&story=${story}`)).json();
+    setPerson(s.name, s.description, s.story);
+    $("iHead").textContent = s.headline;
+    $("iLede").textContent = `${shortDesc(s.description)}. ${s.condition}`;
+    showWater(s.water || []);
+    if (s.last_seen_at) {
+      const at = [s.last_seen_at[1], s.last_seen_at[0]];
+      const go = () => {
+        if (introPin) introPin.remove();
+        introPin = marker("seen pulse", "Last seen").setLngLat(at).addTo(map);
+        map.easeTo({ center: at, zoom: s.water && s.water.length ? 13.6 : 14.6, duration: 2400 });
+      };
+      if (map.loaded()) go(); else map.once("load", go);
+    }
+  } catch (e) { /* keep the default wording */ }
+}
+document.querySelectorAll(".story").forEach((b) => { b.onclick = () => {
+  if (story === b.dataset.story) return;
+  story = b.dataset.story; seed = DEMO_SEEDS[story]; $("seed").value = seed;
+  history.replaceState(null, "", `/?story=${story}`);
+  loadStory();
+}; });
+
+$("startBtn").onclick = async () => {
+  ensureAudio();  // a click now lets the ringtone play later
+  const btn = $("startBtn"); btn.disabled = true; btn.textContent = "Starting…";
+  const phone = $("phone").value.replace(/[^+\d]/g, "");
+  const body = { seed: +$("seed").value || DEMO_SEEDS[story], speed: +$("speed").value || 6, browser: !phone, story };
+  if (phone) body.judge_phone = phone;
+  try {
+    const r = await fetch("/api/demo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `the server said ${r.status}`);
+    const d = await r.json();
+    judgeShop = d.browser_call || (phone && d.live_calls) ? d.judge_place_name : null;
+    const q = new URLSearchParams({ search: d.search_id, story });
+    if (judgeShop) q.set("shop", judgeShop);
+    history.replaceState(null, "", `/?${q}`);
+    if (introPin) { introPin.remove(); introPin = null; }
+    connect(d.search_id);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Start";
+    $("iLede").textContent = e.message || String(e);
+  }
+};
+
+if (params.get("search")) connect(params.get("search"));
+else loadStory();
+</script>
+</body>
+</html>
