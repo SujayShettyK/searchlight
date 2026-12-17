@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -741,7 +742,7 @@ def _make_agent(
     b = st.briefs[search_id]
     brief = CallBrief(
         agency=st.settings.agency,
-        case_id=search_id,
+        case_id=spoken_case_number(search_id),
         callback_number=b["callback_number"],
         person_name=b["person_name"],
         description=b["description"],
@@ -764,6 +765,13 @@ def _make_agent(
         "saw": None,
     }
     return agent
+
+
+def spoken_case_number(search_id: str) -> str:
+    """A case number a clerk can hear and write down: four digits, read one by one. The
+    search id is hex, which the voice would read out as letters and numbers."""
+    n = int(hashlib.sha256(search_id.encode()).hexdigest()[:8], 16) % 9000 + 1000
+    return " ".join(str(n))
 
 
 def call_stats(call: ActiveCall) -> dict[str, Any]:

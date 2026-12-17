@@ -14,3 +14,4 @@ data/towns/sf_mission
 .ruff_cache
 
 # gcloud run deploy --source uses this file instead of .gitignore
+submission

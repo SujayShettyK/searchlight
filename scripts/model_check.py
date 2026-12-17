@@ -148,6 +148,20 @@ SITUATIONS = [
         ["Hello", "Yes, about five minutes ago... no, actually more like ten."],
         lambda a, said, sent: a.state.minutes_ago == 10 and last(said).startswith("Which way"),
     ),
+    Situation(
+        "video take 17 Dec: walked past my door is not a direction",
+        [
+            "Hello, Twin Rose Cafe.",
+            "Sorry, who's this?",
+            "Oh yeah, an older man walked past my door maybe seven minutes ago.",
+        ],
+        lambda a, said, sent: (
+            a.state.minutes_ago == 7
+            and a.state.heading is None
+            and last(said) == "Which way was he heading?"
+            and not a.ended
+        ),
+    ),
 ]
 
 

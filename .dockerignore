@@ -12,3 +12,4 @@ data/towns/sf_mission
 .mypy_cache
 .pytest_cache
 .ruff_cache
+submission

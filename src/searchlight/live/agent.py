@@ -32,6 +32,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -214,13 +215,16 @@ class CallRead(BaseModel):
     )
     heading: Literal["north", "south", "east", "west", "other", "dont_know"] | None = Field(
         None,
-        description="Which way that person was going: the compass direction if they named "
-        "one (map 'northwest' and the like to the nearer of the four); 'other' if they "
-        "described it another way (a street, a landmark, 'towards the park'); 'dont_know' "
-        "if they did not notice. Null if they have not said.",
+        description="Which way that person was going, only if they said it: the compass "
+        "direction if they named one (map 'northwest' and the like to the nearer of the "
+        "four); 'other' if they named where the person was going (a street, a landmark, "
+        "'towards the park'); 'dont_know' if they said they did not notice. Walking past, "
+        "into or out of a place does not say which way: null. Null if they have not said.",
     )
     still_in_sight: bool | None = Field(
-        None, description="Can they still see that person right now? Null if not said."
+        None,
+        description="Can they still see that person right now? Null unless they said so "
+        "('walked past ten minutes ago' does not say whether they can see them now).",
     )
     asked: bool = Field(
         False,
@@ -329,6 +333,54 @@ BLOCKED = {types.FinishReason.SAFETY, types.FinishReason.PROHIBITED_CONTENT}
 Send = Callable[[str], Awaitable[None]]
 
 
+# Tail latency: about 1 in 4 requests to Vertex's global endpoint stalled ~25 s on 17 Dec
+# 2026 and then succeeded. A slow request gets a duplicate and the first answer wins
+# (hedged requests: Dean & Barroso, "The Tail at Scale", CACM 2013).
+async def generate_hedged(
+    client: Client,
+    model: str,
+    contents: str,
+    config: types.GenerateContentConfig,
+    *,
+    hedge_after_s: float = 2.0,
+    max_requests: int = 3,
+    timeout_s: float = 20.0,
+) -> Any:
+    """The same request, sent again each ``hedge_after_s`` while none has answered (at
+    most ``max_requests``); the first success wins and the rest are cancelled. A failed
+    request counts as one of the tries. A cancelled duplicate may still be billed."""
+
+    async def once() -> Any:
+        return await client.aio.models.generate_content(
+            model=model, contents=contents, config=config
+        )
+
+    pending: set[asyncio.Task[Any]] = set()
+    sent, error = 0, None
+    deadline = time.monotonic() + timeout_s
+    try:
+        while True:
+            if sent < max_requests:
+                pending.add(asyncio.create_task(once()))
+                sent += 1
+            elif not pending:
+                raise error or TimeoutError("no answer")
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"no answer within {timeout_s:.0f} s")
+            wait = min(hedge_after_s, left) if sent < max_requests else left
+            done, pending = await asyncio.wait(
+                pending, timeout=wait, return_when=asyncio.FIRST_COMPLETED
+            )
+            for t in done:
+                if t.exception() is None:
+                    return t.result()
+                error = error or t.exception()
+    finally:
+        for t in pending:
+            t.cancel()
+
+
 @dataclass
 class CallAgent:
     client: Client
@@ -345,6 +397,10 @@ class CallAgent:
     opened: bool = False  # the opener has been spoken
     ended: str | None = None
     usage: dict[str, int] = field(default_factory=lambda: {"input": 0, "output": 0})
+    # Model requests are hedged (generate_hedged).
+    hedge_after_s: float = 2.0
+    max_requests: int = 3
+    read_timeout_s: float = 20.0
     _spanish: CaseInSpanish | None = None
     _task: asyncio.Task[None] | None = None
 
@@ -402,8 +458,8 @@ class CallAgent:
         """The person spoke over us; only ``heard`` of our last line reached them. Any
         question they missed is still unanswered, so the script asks it again."""
         await self._cancel()
-        if heard:
-            self.transcript.append(("us (cut off)", heard))
+        if heard:  # Twilio joins the spoken sentences without a space ("alert.We're")
+            self.transcript.append(("us (cut off)", re.sub(r"([.!?])(?=[A-Z])", r"\1 ", heard)))
 
     async def on_dtmf(self, digit: str) -> None:
         self.transcript.append(("them", f"[pressed {digit}]"))
@@ -439,8 +495,7 @@ class CallAgent:
     async def _read(self) -> CallRead | None:
         """One model call: the whole call so far, read into a ``CallRead``."""
         lines = "\n".join(f"{who.upper()}: {text}" for who, text in self.transcript)
-        resp = await self.client.aio.models.generate_content(
-            model=self.model,
+        resp = await self._hedged(
             contents=f"The call so far (US is the script, THEM is the person):\n{lines}",
             config=types.GenerateContentConfig(
                 system_instruction=self.system,
@@ -457,6 +512,17 @@ class CallAgent:
         if not isinstance(resp.parsed, CallRead):
             raise ValueError("the model returned no reading")
         return resp.parsed
+
+    async def _hedged(self, contents: str, config: types.GenerateContentConfig) -> Any:
+        return await generate_hedged(
+            self.client,
+            self.model,
+            contents,
+            config,
+            hedge_after_s=self.hedge_after_s,
+            max_requests=self.max_requests,
+            timeout_s=self.read_timeout_s,
+        )
 
     async def _act(self, read: CallRead) -> None:
         if read.speaker == "voicemail":
@@ -503,8 +569,7 @@ class CallAgent:
 
     async def _translate(self) -> CaseInSpanish:
         b = self.brief
-        resp = await self.client.aio.models.generate_content(
-            model=self.model,
+        resp = await self._hedged(
             contents=(
                 "Translate these case details into natural spoken Spanish for a phone alert.\n"
                 f"description: {b.description}\nlast_seen: {b.last_seen}\n"
@@ -594,10 +659,11 @@ async def extract_report(
     prompt = EXTRACT_PROMPT.format(
         person_name=brief.person_name, description=brief.description, transcript=lines
     )
-    resp = await client.aio.models.generate_content(
-        model=model or model_name(),
-        contents=prompt,
-        config=types.GenerateContentConfig(
+    resp = await generate_hedged(
+        client,
+        model or model_name(),
+        prompt,
+        types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=CallReport,
             temperature=0.0,

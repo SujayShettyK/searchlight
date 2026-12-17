@@ -598,6 +598,10 @@ function renderCall(f) {
     showButtons(); setPhase("phone");
   }
   if (c && ["oncall", "ended", "phone"].includes(phase) && !(phase === "ended" && c.summary)) { $("subs").hidden = false; renderSubs(c.lines); }
+  if (c && phase === "oncall" && c.lines.some(([who]) => who === "them") && $("cTitle").textContent === "Say hello") {
+    $("cTitle").textContent = "Tell them what you saw";
+    $("cBody").textContent = "Talk normally. You can cut in at any time.";
+  }
   if (c && phase === "phone" && c.ended) {
     endedAt = Date.now(); showButtons("closeCall"); setPhase("ended");
     $("cKicker").textContent = "Call ended"; $("cTitle").textContent = "Reading your answer…";

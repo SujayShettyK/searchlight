@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -296,12 +297,46 @@ def test_interrupt_cancels_the_turn_and_keeps_what_was_heard() -> None:
         await turn(agent, "Hello")
         await agent.on_prompt("Yes I")
         await asyncio.sleep(0.05)
-        await agent.on_interrupt("About how")
+        await agent.on_interrupt("Thanks.About how")
         await turn(agent, "Yes I saw him three minutes ago")
 
     run(go())
-    assert ("us (cut off)", "About how") in agent.transcript
+    assert ("us (cut off)", "Thanks. About how") in agent.transcript
     assert said(sent)[1] == "Which way was he heading?"
+
+
+def test_a_stalled_reading_is_hedged_and_the_first_answer_wins() -> None:
+    sent: list[dict[str, Any]] = []
+    stalled = Reply(CallRead(saw="no"), delay=30.0)
+    client = FakeGenAI([stalled, read(saw="yes", minutes_ago=3)])  # "Hello" needs no reading
+    agent = make_agent(client, sent)
+    agent.hedge_after_s = 0.05
+
+    async def go() -> float:
+        await turn(agent, "Hello")
+        t0 = time.monotonic()
+        await turn(agent, "Yes I saw him three minutes ago")
+        return time.monotonic() - t0
+
+    took = run(go())
+    assert took < 1.0 and len(client.calls) == 2
+    assert said(sent)[1] == "Which way was he heading?"  # from the duplicate, not the stall
+
+
+def test_readings_that_never_come_end_the_call_gracefully() -> None:
+    sent: list[dict[str, Any]] = []
+    slow = [Reply(CallRead(saw="no"), delay=30.0) for _ in range(3)]
+    client = FakeGenAI(slow)
+    agent = make_agent(client, sent)
+    agent.hedge_after_s, agent.read_timeout_s = 0.05, 0.3
+
+    async def go() -> None:
+        await turn(agent, "Hello")
+        await turn(agent, "Yes")
+
+    run(go())
+    assert len(client.calls) == 3  # three tries, then it gives up
+    assert agent.ended == "agent_error" and said(sent)[-1].startswith("Sorry, I'm having trouble")
 
 
 def test_model_failure_ends_call_gracefully_instead_of_silence() -> None:

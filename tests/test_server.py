@@ -493,3 +493,11 @@ def test_limit_helpers() -> None:
     assert client_ip(hdr, "10.0.0.1", proxy_hops=1) == "203.0.113.9"
     assert client_ip(hdr, "10.0.0.1", proxy_hops=0) == "10.0.0.1"
     assert LimitConfig.from_env().max_call_s == 180.0
+
+
+def test_case_number_is_four_spoken_digits() -> None:
+    from searchlight.live.server import spoken_case_number
+
+    ref = spoken_case_number("851b6c0c")
+    assert ref == spoken_case_number("851b6c0c")
+    assert len(ref.split()) == 4 and all(d.isdigit() for d in ref.split())
