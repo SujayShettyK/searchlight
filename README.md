@@ -1,6 +1,8 @@
 # Searchlight
 
-**When someone with dementia walks away from home, Searchlight calls every shop, gas station and bus depot around them at once. It really talks with whoever answers, and every answer updates where the person probably is.**
+**When a person with dementia or a child with autism wanders off on foot, Searchlight calls every shop, gas station and bus depot around them at once. It really talks with whoever answers, and every answer updates where the person probably is.**
+
+**Try it:** open the [live demo](https://searchlight-271536717506.us-central1.run.app), enter your phone number and press Start. In about 20 seconds one shop's call rings you, or leave the number empty and answer in the browser. **Watch:** [the demo video](https://www.youtube.com/watch?v=aSIqa1sH8L4), under 3 minutes.
 
 Today the phone alert for a missing person is a one-way recorded robocall: "if you see him, call the police." Searchlight turns the phone network into a search network that listens:
 
