@@ -359,8 +359,8 @@ E164 = re.compile(r"\+[1-9]\d{7,14}")
 
 INBOUND_MESSAGE = (
     "Hello, this is the Searchlight demonstration line. Searchlight calls shops to help "
-    "find a missing person. To try it, open the Searchlight website, press Start search, "
-    "and enter your phone number. Your phone will ring as one of the shops. Goodbye."
+    "find a missing person. To try it, open the Searchlight website, enter your phone "
+    "number, and press Start. Your phone will ring as one of the shops. Goodbye."
 )
 
 

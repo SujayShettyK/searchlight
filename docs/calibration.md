@@ -61,4 +61,4 @@ Assumptions with no published number: children are a tenth of the people a witne
 
 The call script changes for a child: it says the child is autistic and may not answer to their name, asks people not to chase or grab the child, and asks them to check any water near them first [N, O].
 
-No results are claimed for this profile until its evaluation runs on held-out incidents.
+Results on 60 held-out incidents are in `results/eval_v4_child.md`: found within an hour 90% of the time with Searchlight, 45% with today's robocall.
