@@ -548,3 +548,33 @@ def test_relay_call_asks_again_after_silence_then_ends_politely(
             # Nothing is heard: ask once more, then say goodbye.
             assert json.loads(_recv(ws, 5))["token"] == server.SAY_AGAIN["en"]
             assert json.loads(_recv(ws, 5))["token"].endswith("Goodbye.")
+
+
+def test_a_number_twilio_refuses_shows_a_notice_and_the_search_goes_on(
+    town: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from twilio.base.exceptions import TwilioRestException
+
+    monkeypatch.setenv("SEARCHLIGHT_TOWN", str(town))
+    monkeypatch.setenv("SEARCHLIGHT_VALIDATE_TWILIO", "0")
+    import importlib
+
+    import searchlight.live.server as server
+
+    importlib.reload(server)
+
+    def refuse(**kw: Any) -> Any:  # a country the account may not call
+        raise TwilioRestException(400, "/Calls", "Account not authorized to call", code=21215)
+
+    with TestClient(server.app) as client:
+        st = server.state()
+        st.twilio = SimpleNamespace(calls=SimpleNamespace(create=refuse))  # type: ignore[assignment]
+        sid = client.post("/api/demo", json={"seed": 3, "speed": 1}).json()["search_id"]
+        search = st.searches[sid]
+        assert client.portal is not None
+        client.portal.call(server.TwilioDialer(st, "+14165550100").dial, search, st.places[5], 0.0)
+        assert search.error is None
+        frame = client.get(f"/api/searches/{sid}").json()
+        assert frame["notice"]["main"] == "We can't call your country code from this demo."
+        assert "leave the number empty" in frame["notice"]["sub"]
+        search.stop()

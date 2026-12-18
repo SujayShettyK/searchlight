@@ -36,6 +36,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from pyproj import Transformer
 from starlette.datastructures import UploadFile  # what request.form() returns
+from twilio.base.exceptions import TwilioRestException
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.request_validator import RequestValidator
@@ -232,6 +233,37 @@ app = FastAPI(title="Searchlight", lifespan=lifespan)
 
 
 # ---------------------------------------------------------------------------- dialers
+# Twilio refuses numbers in countries the account may not call (geographic permissions).
+_GEO_REFUSED = {21215, 21216, 13227}
+
+
+def cant_call(code: int | None) -> dict[str, str]:
+    """What the page says when Twilio won't place the call to the judge's number."""
+    if code in _GEO_REFUSED:
+        main = "We can't call your country code from this demo."
+    else:
+        main = "We couldn't call that number."
+    sub = (
+        "The search goes on without your call. To take part, press Restart and leave "
+        "the number empty to answer in this browser."
+    )
+    return {"main": main, "sub": sub}
+
+
+async def place_call(st: State, search: LiveSearch, pid: int, **kw: Any) -> Any | None:
+    """Ask Twilio to place a call. If it refuses the number, tell the judge on the page
+    and go on as if nobody answered, rather than stopping the search."""
+    assert st.twilio is not None
+    try:
+        return await asyncio.to_thread(st.twilio.calls.create, **kw)
+    except TwilioRestException as e:
+        log.warning("could not call the judge's number: Twilio error %s", e.code)
+        search.notice = {"t": round(search.clock.now()), **cant_call(e.code)}
+        no_answer = CallOutcome(pid, search.clock.now(), answered=False)
+        await search.submit(search.on_outcome, no_answer)
+        return None
+
+
 class TwilioDialer:
     """Places a real outbound call whose audio is bridged to a ``CallAgent``."""
 
@@ -242,9 +274,10 @@ class TwilioDialer:
         st, base = self.st, self.st.settings.public_url
         sid, pid = search.search_id, place.place_id
         st.budget.note_call()
-        assert st.twilio is not None
-        call = await asyncio.to_thread(
-            st.twilio.calls.create,
+        call = await place_call(
+            st,
+            search,
+            pid,
             to=self.to,
             from_=st.settings.twilio_from,
             url=f"{base}/twilio/answer/{sid}/{pid}",
@@ -258,6 +291,8 @@ class TwilioDialer:
             async_amd_status_callback_method="POST",
             timeout=25,
         )
+        if call is None:
+            return
         st.calls[str(call.sid)] = ActiveCall(sid, pid)
         search.clock.set_speed(1.0)  # real person involved: run the case clock in real time
 
@@ -273,9 +308,10 @@ class TrialDialer:
         st, base = self.st, self.st.settings.public_url
         sid, pid = search.search_id, place.place_id
         st.budget.note_call()
-        assert st.twilio is not None
-        call = await asyncio.to_thread(
-            st.twilio.calls.create,
+        call = await place_call(
+            st,
+            search,
+            pid,
             to=self.to,
             from_=st.settings.twilio_from,
             url=f"{base}/twilio/trial/answer/{sid}/{pid}",
@@ -284,6 +320,8 @@ class TrialDialer:
             status_callback_event=["completed"],
             timeout=25,
         )
+        if call is None:
+            return
         st.calls[str(call.sid)] = ActiveCall(sid, pid)
         search.clock.set_speed(1.0)
 

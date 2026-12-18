@@ -647,6 +647,7 @@ function narrate(f, calls) {
   const n = person.name;
   if (phase === "ringing") return [`Your phone is ringing.`, `${ringing.name} is being called.`, true];
   if (["oncall", "connecting", "phone"].includes(phase)) return ["You're on the call.", "The search runs in real time while you talk.", true];
+  if (f.notice && f.t - f.notice.t < 240) return [f.notice.main, f.notice.sub, true];
   const recent = f.log.filter((e) => ["sighting", "camera", "callback", "call"].includes(e.kind) && f.t - e.t < 240).pop();
   if (recent && recent.kind === "call") {
     return myResult && myResult.saw

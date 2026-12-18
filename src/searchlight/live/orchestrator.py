@@ -136,6 +136,8 @@ class LiveSearch:
     sightings: dict[int, tuple[float, float]] = field(default_factory=dict)
     found: dict[str, Any] | None = None
     error: str | None = None
+    # A problem the judge should know about, for the dashboard: main, sub, case time t.
+    notice: dict[str, Any] | None = None
     _events: list[Event] = field(default_factory=list)
     _subs: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
     _next_plan: float = 0.0
@@ -552,6 +554,7 @@ class LiveSearch:
             "found": self.found,
             "person": self.person,
             "incoming": self.incoming,
+            "notice": self.notice,
             "last_seen": self._ll(self.ipp),
             "speed": self.clock.speed,
             "call": self._call_frame(),
