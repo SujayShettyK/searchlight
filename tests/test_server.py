@@ -501,3 +501,50 @@ def test_case_number_is_four_spoken_digits() -> None:
     ref = spoken_case_number("851b6c0c")
     assert ref == spoken_case_number("851b6c0c")
     assert len(ref.split()) == 4 and all(d.isdigit() for d in ref.split())
+
+
+def test_relay_call_asks_again_after_silence_then_ends_politely(
+    town: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ConversationRelay sends nothing on a quiet line: an answer its speech recognition
+    missed must not leave the call silent (seen on a real call, 17 Dec 2026)."""
+    monkeypatch.setenv("SEARCHLIGHT_TOWN", str(town))
+    monkeypatch.setenv("SEARCHLIGHT_VALIDATE_TWILIO", "0")
+    monkeypatch.setenv("SEARCHLIGHT_GEMINI_MODEL", "test-model")
+    import importlib
+
+    import searchlight.live.server as server
+
+    importlib.reload(server)
+    monkeypatch.setattr(server, "LISTEN_FOR_S", 0.3)
+    monkeypatch.setattr(server, "SPOKEN_WORDS_PER_S", 1000.0)
+    with TestClient(server.app) as client:
+        st = server.state()
+        st.llm = FakeGenAI([])  # type: ignore[assignment]
+        sid = client.post("/api/demo", json={"seed": 3, "speed": 1}).json()["search_id"]
+        with client.websocket_connect("/twilio/relay") as ws:
+            ws.send_text(
+                json.dumps(
+                    {
+                        "type": "setup",
+                        "sessionId": "VX1",
+                        "callSid": "CA9",
+                        "from": "+1",
+                        "to": "+2",
+                        "direction": "outbound-api",
+                        "customParameters": {
+                            "search_id": sid,
+                            "place_id": str(st.places[5].place_id),
+                        },
+                    }
+                )
+            )
+            ws.send_text(
+                json.dumps(
+                    {"type": "prompt", "voicePrompt": "Hello?", "lang": "en-US", "last": True}
+                )
+            )
+            assert json.loads(_recv(ws))["token"].startswith("Hello, this is an automated")
+            # Nothing is heard: ask once more, then say goodbye.
+            assert json.loads(_recv(ws, 5))["token"] == server.SAY_AGAIN["en"]
+            assert json.loads(_recv(ws, 5))["token"].endswith("Goodbye.")

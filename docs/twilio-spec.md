@@ -6,8 +6,9 @@ Taken from twilio.com docs on 13 Dec 2026. Items marked **unconfirmed** need a l
 - **TwiML.** `<Connect action=…><ConversationRelay url="wss://…" …><Language …/><Parameter name value/></ConversationRelay></Connect>`.
 - **Attributes we use:**
   - `dtmfDetection="true"`
-  - `interruptible="any"`
-  - `turnDetection`, `eotThreshold` (0.8), `turnMinSilence` (300 ms)
+  - `interruptible="any"`, `interruptSensitivity="medium"`
+  - `reportInputDuringAgentSpeech="speech"`: the default, `none`, dropped the first words of a reply given just after our question (tested on real calls, 17–18 Dec 2026)
+  - Not `turnDetection`: on a real call it returned nothing for a short answer, twice. When nothing comes back, the server asks again after a silence
   - `ttsProvider` (ElevenLabs is the default) and `voice`
   - `transcriptionProvider` (Deepgram `nova-3-general` is the default)
   - `hints`

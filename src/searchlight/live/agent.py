@@ -75,11 +75,9 @@ class CallBrief:
 # {was} "was he", {Is} "Is he", {him} "him"; Spanish {obj} "lo"/"la", {seen} "visto"/"vista".
 LINES: dict[str, dict[str, str]] = {
     "en": {
-        "opener": (
-            "Hello, this is an automated missing-person alert. We're looking for {name}, "
-            "{description}, last seen {last_seen}. Have you seen anyone like that in the "
-            "last half hour?"
-        ),
+        # The opener is intro + describe + seen? (CallAgent.opener).
+        "intro": "Hello, this is an automated missing-person alert.",
+        "describe": "We're looking for {name}, {description}, last seen {last_seen}.",
         "seen?": "Have you seen anyone like that in the last half hour?",
         "when": "About how many minutes ago was that?",
         "when_examples": "Roughly five, ten or twenty minutes?",
@@ -102,11 +100,8 @@ LINES: dict[str, dict[str, str]] = {
         "blocked": "Sorry, I have to end this call. Thank you.",
     },
     "es": {
-        "opener": (
-            "Hola, esta es una alerta automática de persona desaparecida. Buscamos a {name}, "
-            "{description}, {seen} por última vez {last_seen}. ¿Ha visto a alguien así en la "
-            "última media hora?"
-        ),
+        "intro": "Hola, esta es una alerta automática de persona desaparecida.",
+        "describe": "Buscamos a {name}, {description}, {seen} por última vez {last_seen}.",
         "seen?": "¿Ha visto a alguien así en la última media hora?",
         "when": "¿Hace cuántos minutos fue eso, más o menos?",
         "when_examples": "¿Unos cinco, diez o veinte minutos?",
@@ -133,10 +128,10 @@ LINES: dict[str, dict[str, str]] = {
 # Autism Association; NCMEC's guidance for missing children with autism).
 CHILD_LINES: dict[str, dict[str, str]] = {
     "en": {
-        "opener": (
-            "Hello, this is an automated missing-child alert. We're looking for {name}, "
-            "{description}, last seen {last_seen}. {name} is autistic and may not answer to "
-            "{his} name. Have you seen a child like that in the last half hour?"
+        "intro": "Hello, this is an automated missing-child alert.",
+        "describe": (
+            "We're looking for {name}, {description}, last seen {last_seen}. {name} is "
+            "autistic and may not answer to {his} name."
         ),
         "seen?": "Have you seen a child like that in the last half hour?",
         "keep_in_sight": (
@@ -147,10 +142,10 @@ CHILD_LINES: dict[str, dict[str, str]] = {
         "a pond, please look there first.{camera}",
     },
     "es": {
-        "opener": (
-            "Hola, esta es una alerta automática de {child_es} desaparecido. Buscamos a {name}, "
-            "{description}, {seen} por última vez {last_seen}. {name} es autista y puede no "
-            "responder a su nombre. ¿Ha visto a {child_es} así en la última media hora?"
+        "intro": "Hola, esta es una alerta automática de {child_es} desaparecido.",
+        "describe": (
+            "Buscamos a {name}, {description}, {seen} por última vez {last_seen}. {name} es "
+            "autista y puede no responder a su nombre."
         ),
         "seen?": "¿Ha visto a {child_es} así en la última media hora?",
         "keep_in_sight": (
@@ -180,6 +175,9 @@ _MACHINE_CUES = re.compile(
     r"|\b(bueno|hola|diga|d[ií]game|al[oó])\b|¿",
     re.IGNORECASE,
 )
+
+
+_WORDS = re.compile(r"\w+")
 
 
 # ---------------------------------------------------------------------------- understanding
@@ -395,6 +393,9 @@ class CallAgent:
     reads: list[CallRead] = field(default_factory=list)
     language: Literal["en", "es"] = "en"
     opened: bool = False  # the opener has been spoken
+    # Whether the person has heard the whole description. A cut-in can stop the opener
+    # partway ("...wearing a"); the next question then repeats the description first.
+    described: bool = False
     ended: str | None = None
     usage: dict[str, int] = field(default_factory=lambda: {"input": 0, "output": 0})
     # Model requests are hedged (generate_hedged).
@@ -423,7 +424,7 @@ class CallAgent:
 
     @property
     def opener(self) -> str:
-        return self.line("opener")
+        return f"{self.line('intro')} {self.line('describe')} {self.line('seen?')}"
 
     @property
     def system(self) -> str:
@@ -456,10 +457,22 @@ class CallAgent:
 
     async def on_interrupt(self, heard: str) -> None:
         """The person spoke over us; only ``heard`` of our last line reached them. Any
-        question they missed is still unanswered, so the script asks it again."""
+        question they missed is still unanswered, so the script asks it again; if they
+        missed part of the description, the next question repeats it first."""
         await self._cancel()
-        if heard:  # Twilio joins the spoken sentences without a space ("alert.We're")
-            self.transcript.append(("us (cut off)", re.sub(r"([.!?])(?=[A-Z])", r"\1 ", heard)))
+        heard = re.sub(r"([.!?])(?=[A-Z])", r"\1 ", heard)  # Twilio drops the space: "alert.We're"
+        cut, describe = self.state.last_line, self.line("describe")
+        if len(_WORDS.findall(heard)) >= len(_WORDS.findall(cut)):
+            return  # the whole line had played: they started answering just after it
+        if heard:
+            self.transcript.append(("us (cut off)", heard))
+        elif self.transcript and self.transcript[-1] == ("us", cut):
+            # None of it played: they were still talking when we sent it.
+            self.transcript.pop()
+        if describe in cut:
+            upto = cut[: cut.index(describe) + len(describe)]
+            if len(_WORDS.findall(heard)) < len(_WORDS.findall(upto)):
+                self.described = False
 
     async def on_dtmf(self, digit: str) -> None:
         self.transcript.append(("them", f"[pressed {digit}]"))
@@ -550,7 +563,8 @@ class CallAgent:
         self.state.merge(read)
         key, end = self.state.next_step()
         answer = (read.answer or "").strip() if read.asked else ""
-        text = f"{answer} {self.line(key)}".strip()
+        describe = "" if self.described or end else self.line("describe")
+        text = " ".join(x for x in (answer, describe, self.line(key)) if x)
         if end:
             await self._say_and_end(text, "completed")
         else:
@@ -596,6 +610,8 @@ class CallAgent:
             )
 
     async def _say(self, text: str) -> None:
+        if self.line("describe") in text:
+            self.described = True  # until a cut-in shows otherwise (on_interrupt)
         self.state.last_line = text
         self.transcript.append(("us", text))
         await self.send(relay.text_token(text, last=True))

@@ -297,12 +297,92 @@ def test_interrupt_cancels_the_turn_and_keeps_what_was_heard() -> None:
         await turn(agent, "Hello")
         await agent.on_prompt("Yes I")
         await asyncio.sleep(0.05)
-        await agent.on_interrupt("Thanks.About how")
+        # They cut in near the end of the opener; Twilio drops the spaces after periods.
+        await agent.on_interrupt(heard.replace(". ", "."))
+        await turn(agent, "Yes I saw him three minutes ago")
+
+    heard = agent.opener[: agent.opener.index(" in the last")]
+    run(go())
+    assert ("us (cut off)", heard) in agent.transcript
+    assert said(sent)[1] == "Which way was he heading?"
+
+
+def test_an_answer_that_starts_just_after_the_line_is_not_a_cut_in() -> None:
+    # Twilio may report it as an interrupt with the whole line heard.
+    sent: list[dict[str, Any]] = []
+    agent = make_agent(FakeGenAI([read(saw="yes", minutes_ago=3)]), sent)
+
+    async def go() -> None:
+        await turn(agent, "Hello")
+        await agent.on_interrupt(agent.opener.replace(". ", "."))
         await turn(agent, "Yes I saw him three minutes ago")
 
     run(go())
-    assert ("us (cut off)", "Thanks. About how") in agent.transcript
+    assert not [w for w, _ in agent.transcript if w == "us (cut off)"]
+    assert agent.described
     assert said(sent)[1] == "Which way was he heading?"
+
+
+def test_a_line_none_of_which_played_leaves_the_transcript() -> None:
+    # 18 Dec call: "Yes." came as its own prompt while the clerk was still talking, so
+    # Twilio cut our next question before any of it played.
+    sent: list[dict[str, Any]] = []
+    agent = make_agent(FakeGenAI([read(saw="yes"), read(saw="yes", minutes_ago=7)]), sent)
+
+    async def go() -> None:
+        await turn(agent, "Hello")
+        await turn(agent, "Yes.")
+        await agent.on_interrupt("")
+        await turn(agent, "An older lady walked past my door maybe 7 minutes ago.")
+
+    run(go())
+    assert said(sent)[1] == "About how many minutes ago was that?"
+    assert ("us", said(sent)[1]) not in agent.transcript
+    assert said(sent)[2] == "Which way was he heading?"
+
+
+def cut_in_then_ask_who(agent: CallAgent, heard: str) -> None:
+    async def go() -> None:
+        await turn(agent, "Hello")
+        await agent.on_interrupt(heard)
+        await turn(agent, "Sorry, who's this?")
+
+    run(go())
+
+
+WHO = "This is the Mission Police District, case one zero four two."
+
+
+def test_a_cut_in_before_the_description_ends_repeats_it_with_the_question() -> None:
+    sent: list[dict[str, Any]] = []
+    agent = make_agent(FakeGenAI([read(asked=True, answer=WHO)]), sent)
+    # 17 Dec video take: the clerk cut in at "...wearing a".
+    cut_in_then_ask_who(
+        agent,
+        "Hello, this is an automated missing-person alert.We're looking for Harold, "
+        "an older man in his eighties, wearing a",
+    )
+    assert said(sent)[-1] == f"{WHO} {agent.line('describe')} {agent.line('seen?')}"
+    assert "last seen near 24th and Mission" in said(sent)[-1] and agent.described
+
+
+def test_a_cut_in_after_the_description_does_not_repeat_it() -> None:
+    sent: list[dict[str, Any]] = []
+    agent = make_agent(FakeGenAI([read(asked=True, answer=WHO)]), sent)
+    heard = agent.opener[: agent.opener.index("Have you seen")]
+    cut_in_then_ask_who(agent, heard)
+    assert said(sent)[-1] == f"{WHO} Have you seen anyone like that in the last half hour?"
+
+
+def test_a_child_description_repeated_after_a_cut_in_keeps_the_autism_note() -> None:
+    from dataclasses import replace
+
+    leo = replace(BRIEF, person_name="Leo", description="a boy of about eight", kind="autism_child")
+    sent: list[dict[str, Any]] = []
+    agent = make_agent(FakeGenAI([read(asked=True, answer=WHO)]), sent, leo)
+    cut_in_then_ask_who(agent, "Hello, this is an automated missing-child alert.")
+    assert "Leo is autistic and may not answer to his name." in said(sent)[-1]
+    assert said(sent)[-1].endswith("Have you seen a child like that in the last half hour?")
 
 
 def test_a_stalled_reading_is_hedged_and_the_first_answer_wins() -> None:

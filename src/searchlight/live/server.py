@@ -133,6 +133,7 @@ class ActiveCall:
     silences: int = 0  # trial mode: consecutive turns with no speech heard
     heard_at: float | None = None  # when the person's last turn arrived (relay)
     reply_ms: list[int] = field(default_factory=list)  # turn -> our first words
+    watch: asyncio.Task[None] | None = None  # relay: re-asks if no answer comes (watch_silence)
 
 
 @dataclass
@@ -684,6 +685,8 @@ async def relay_socket(ws: WebSocket) -> None:
             elif call is None or call.agent is None:
                 continue
             elif isinstance(msg, relay.Prompt):
+                stop_watch(call)
+                call.silences = 0
                 if time.monotonic() - call.started > st.limits.max_call_s:
                     await ws.send_text(
                         relay.text_token("Thank you for your help. Goodbye.", last=True)
@@ -693,6 +696,7 @@ async def relay_socket(ws: WebSocket) -> None:
                 call.heard_at = time.monotonic()
                 await call.agent.on_prompt(msg.voice_prompt)
             elif isinstance(msg, relay.Interrupt):
+                watch_silence(call, LISTEN_FOR_S)  # they are talking; their words should follow
                 await call.agent.on_interrupt(msg.utterance_until_interrupt)
             elif isinstance(msg, relay.Dtmf):
                 await call.agent.on_dtmf(msg.digit)
@@ -701,6 +705,8 @@ async def relay_socket(ws: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        if call is not None:
+            stop_watch(call)
         if call is not None and call.reply_ms:
             r = sorted(call.reply_ms)
             log.info(
@@ -713,9 +719,57 @@ async def relay_socket(ws: WebSocket) -> None:
             task.add_done_callback(st.background.discard)
 
 
+# ConversationRelay sends nothing while the line is quiet, so an answer its speech
+# recognition misses would leave the call silent (seen on a real call, 17 Dec 2026).
+# Once our line has had time to play, wait this long for an answer, then ask once more;
+# after a second silence the agent ends the call politely, as on turn-by-turn calls.
+LISTEN_FOR_S = 8.0
+SPOKEN_WORDS_PER_S = 2.5
+_watch_tasks: set[asyncio.Task[None]] = set()
+
+
+def watch_silence(call: ActiveCall, after_s: float) -> None:
+    """(Re)start the silence watch; the person's next words stop it."""
+    stop_watch(call)
+    call.watch = asyncio.create_task(_silence_watch(call, after_s))
+
+
+def stop_watch(call: ActiveCall) -> None:
+    if call.watch is not None and call.watch is not asyncio.current_task():
+        call.watch.cancel()
+    call.watch = None
+
+
+async def _silence_watch(call: ActiveCall, after_s: float) -> None:
+    await asyncio.sleep(after_s)
+    agent, ws = call.agent, call.ws
+    if agent is None or ws is None or agent.ended:
+        return
+    call.silences += 1
+    if call.silences >= 2:  # the agent says goodbye and ends the call
+        call.watch = None
+        task = asyncio.create_task(agent.on_prompt(SILENCE))
+        _watch_tasks.add(task)
+        task.add_done_callback(_watch_tasks.discard)
+        return
+    again = SAY_AGAIN[agent.language]
+    agent.transcript.append(("us", again))
+    await ws.send_text(relay.text_token(again, last=True))
+    call.watch = asyncio.create_task(
+        _silence_watch(call, len(again.split()) / SPOKEN_WORDS_PER_S + LISTEN_FOR_S)
+    )
+
+
 def make_agent(st: State, call: ActiveCall, ws: WebSocket) -> CallAgent:
     async def send(m: str) -> None:
         await ws.send_text(m)
+        out = json.loads(m)
+        if out.get("type") == "text":
+            watch_silence(
+                call, len(out.get("token", "").split()) / SPOKEN_WORDS_PER_S + LISTEN_FOR_S
+            )
+        elif out.get("type") == "end":
+            stop_watch(call)
         # Our share of the turn: the person's words arrive -> our reply leaves. Twilio's
         # end-of-turn detection before it and speech synthesis after it are not included.
         if call.heard_at is not None and json.loads(m).get("type") == "text":

@@ -117,6 +117,16 @@ def connect_twiml(
         "dtmfDetection": "true",
         "interruptible": "any",
         "interruptSensitivity": "medium",
+        # Twilio's default, "none", drops what the caller says while it thinks the agent
+        # is speaking, and that lasts past the end of our audio: on every test call the
+        # first words of a reply given 1.4 s after a question were lost ("No, I can't
+        # see her any more" came through as "see her anymore."; "She was heading south"
+        # as nothing). A cut-in mid-line, which interrupts, was always kept whole.
+        "reportInputDuringAgentSpeech": "speech",
+        # Not turnDetection="true": on a real call (17 Dec 2026) it returned nothing at
+        # all for a short answer ("She was heading south"), twice, where the default
+        # silence timer had returned part of it. Misses are caught by the server's
+        # silence watch (server.watch_silence), which asks again.
     }
     if voice:
         attrs["voice"] = voice
